@@ -1,0 +1,2 @@
+-keep class vn.xiaoxin.optimizer.shizuku.** { *; }
+-keep class rikka.shizuku.** { *; }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tablet frame -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M28,32h52c2.2,0 4,1.8 4,4v36c0,2.2 -1.8,4 -4,4H28c-2.2,0 -4,-1.8 -4,-4V36c0,-2.2 1.8,-4 4,-4zM30,38v32h48V38H30z" />
+    <!-- Lightning bolt inside screen -->
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M57,41L45,56h8l-2,11l12,-15h-8z" />
+</vector>

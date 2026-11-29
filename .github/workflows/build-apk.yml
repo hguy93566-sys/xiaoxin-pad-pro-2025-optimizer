@@ -1,0 +1,75 @@
+name: Build Xiaoxin Pad Pro 2025 APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate Release Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore release-keystore.jks \
+            -storetype PKCS12 \
+            -alias xiaoxin \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass xiaoxin2025 \
+            -keypass xiaoxin2025 \
+            -dname "CN=XiaoxinOptimizer, OU=TabletTools, O=Hguy93566, L=Hanoi, ST=HN, C=VN"
+
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PASSWORD: xiaoxin2025
+          KEY_ALIAS: xiaoxin
+          KEY_PASSWORD: xiaoxin2025
+        run: |
+          gradle assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v1.0.0.apk
+
+      - name: Upload APK to Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaoxinPadPro2025-Optimizer-APK
+          path: XiaoxinPadPro2025-Optimizer-v1.0.0.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "Xiaoxin Pad Pro 12.7 (2025) Optimizer v1.0.0"
+          body: |
+            ### Ứng dụng Tối ưu & Xóa Bloatware ZUI 16 cho Lenovo Xiaoxin Pad Pro 12.7 (2025)
+            - **Không cần Root, không cần máy tính** — Hoạt động trực tiếp trên máy tính bảng thông qua **Shizuku (Wireless Debugging)**.
+            - **Gỡ Bloatware nội địa TQ an toàn (User 0)**: Xóa LeStore, ZUI Browser, Trợ lý ảo tiếng Trung, Game Center TQ, Baidu, iQiyi, Weibo, Douyin, Log/Telemetry...
+            - **Bảo vệ tuyệt đối**: Giữ nguyên **Cập nhật OTA (`com.zui.ota`)**, **Google Play Services**, **Bút cảm ứng Lenovo Pencil**, **PC Mode & Chia đôi màn hình**, và kiểm tra an toàn bàn phím trước khi gỡ Sogou/Baidu IME.
+            - **Tối ưu hệ thống**: Tốc độ chuyển cảnh `0.5x`, ép màn hình `144Hz`/`120Hz`, chống trễ thông báo cho Google Services trên ROM nội địa, biên dịch ART `speed-profile` cho Dimensity 8300 và dọn Cache.
+            - Có nút **Khôi phục (Restore)** lại bất kỳ ứng dụng nào đã gỡ chỉ với 1 chạm.
+          files: XiaoxinPadPro2025-Optimizer-v1.0.0.apk
+          draft: false
+          prerelease: false

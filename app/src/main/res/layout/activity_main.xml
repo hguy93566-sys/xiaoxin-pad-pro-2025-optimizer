@@ -33,7 +33,7 @@
                     android:id="@+id/tvAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Xiaoxin Pad Pro 12.7 (2025) Optimizer v3.0"
+                    android:text="Xiaoxin Pad Pro 12.7 (2025) Optimizer &amp; AI v4.0"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -103,24 +103,255 @@
         android:layout_marginTop="10dp"
         android:background="@color/bg_card"
         app:tabIndicatorColor="@color/accent_blue"
+        app:tabMode="scrollable"
         app:tabSelectedTextColor="@color/accent_blue"
         app:tabTextColor="@color/text_secondary">
 
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Widget RAM &amp; Tối Ưu Máy" />
+            android:text="🎙️ Trợ Lý Giọng Nói AI" />
 
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Xóa App Rác (ZUI)" />
+            android:text="⚡ Widget RAM &amp; Tối Ưu" />
 
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Nhật Ký Lệnh (Log)" />
+            android:text="🧹 Xóa App Rác (ZUI)" />
+
+        <com.google.android.material.tabs.TabItem
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="📋 Nhật Ký Lệnh" />
     </com.google.android.material.tabs.TabLayout>
+
+    <!-- ==================== TAB 0: VIETNAMESE VOICE ASSISTANT ==================== -->
+    <LinearLayout
+        android:id="@+id/panelVoice"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="visible">
+
+        <!-- Voice Control Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:cardBackgroundColor="@color/bg_card_elevated"
+            app:cardCornerRadius="16dp"
+            app:strokeColor="@color/accent_blue"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvVoiceState"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="🎙️ Tiểu Tân AI — Chạm nút Mic để nói tiếng Việt"
+                            android:textColor="@color/accent_blue"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVoicePartial"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="Hỗ trợ: 'Dọn RAM', 'Mở YouTube', 'Tìm YouTube nhạc...', 'Pin còn bao nhiêu', 'Tăng âm lượng', hoặc hỏi bất kỳ câu hỏi nào!"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnVoiceMic"
+                        android:layout_width="wrap_content"
+                        android:layout_height="52dp"
+                        android:layout_marginStart="12dp"
+                        android:backgroundTint="@color/accent_green"
+                        android:paddingHorizontal="20dp"
+                        android:text="🎙️ Bắt đầu nói"
+                        android:textColor="#0B1120"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnStopVoiceTts"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="52dp"
+                        android:layout_marginStart="8dp"
+                        android:text="⏹️ Dừng đọc"
+                        android:textColor="@color/text_secondary"
+                        app:strokeColor="@color/divider_color" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchContinuousVoice"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Đàm thoại rảnh tay liên tục (Trợ lý trả lời xong tự bật Mic nghe tiếp)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAiSettings"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="⚙️ Khóa Gemini riêng"
+                        android:textColor="@color/accent_blue" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnClearVoiceChat"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Xóa hội thoại"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <!-- Quick Voice Prompt Suggestions -->
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chipCmdRam"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:text="⚡ Dọn RAM ngay"
+                            android:textColor="@color/accent_green"
+                            android:textSize="12sp"
+                            app:strokeColor="@color/divider_color" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chipCmdBattery"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:text="🔋 Pin &amp; Giờ"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp"
+                            app:strokeColor="@color/divider_color" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chipCmdYoutube"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:text="🎬 Mở nhạc Lofi trên YouTube"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp"
+                            app:strokeColor="@color/divider_color" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chipCmdAskAi"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:text="🤖 Mẹo dùng Xiaoxin Pad Pro bền pin"
+                            android:textColor="@color/accent_blue"
+                            android:textSize="12sp"
+                            app:strokeColor="@color/divider_color" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Chat Transcript Area -->
+        <ScrollView
+            android:id="@+id/scrollVoiceChat"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_weight="1"
+            android:background="@color/bg_card"
+            android:padding="14dp">
+
+            <TextView
+                android:id="@+id/tvVoiceChatHistory"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="4dp"
+                android:text="🤖 Tiểu Tân AI: Xin chào! Bạn có thể bấm nút '🎙️ Bắt đầu nói' (hoặc nút '🎙️ Nói' ngoài Widget Màn hình chính) để ra lệnh bằng tiếng Việt như: 'Giải phóng RAM', 'Mở YouTube', 'Tăng âm lượng', 'Pin còn bao nhiêu', hoặc hỏi mình bất cứ điều gì!\n\n"
+                android:textColor="@color/text_primary"
+                android:textIsSelectable="true"
+                android:textSize="14sp" />
+        </ScrollView>
+
+        <!-- Text Command Bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etVoiceTextInput"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:background="@color/bg_card"
+                android:hint="Hoặc gõ câu lệnh / câu hỏi tiếng Việt tại đây..."
+                android:imeOptions="actionSend"
+                android:inputType="text"
+                android:paddingHorizontal="14dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="14sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSendVoiceText"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="@color/accent_blue"
+                android:text="Gửi"
+                android:textColor="#0B1120" />
+        </LinearLayout>
+    </LinearLayout>
 
     <!-- ==================== TAB 1:DEBLOATER (NOW SECONDARY TAB) ==================== -->
     <LinearLayout
@@ -306,7 +537,7 @@
         android:layout_height="0dp"
         android:layout_marginTop="10dp"
         android:layout_weight="1"
-        android:visibility="visible">
+        android:visibility="gone">
 
         <LinearLayout
             android:layout_width="match_parent"

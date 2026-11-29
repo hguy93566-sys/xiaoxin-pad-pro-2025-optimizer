@@ -11,8 +11,8 @@ android {
         applicationId = "vn.xiaoxin.optimizer"
         minSdk = 28
         targetSdk = 34
-        versionCode = 300
-        versionName = "3.0.0"
+        versionCode = 400
+        versionName = "4.0.0"
     }
 
     signingConfigs {

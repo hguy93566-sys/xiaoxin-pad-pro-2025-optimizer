@@ -51,25 +51,25 @@ jobs:
           KEY_PASSWORD: xiaoxin2025
         run: |
           gradle assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v3.0.0-Widget.apk
+          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v4.0.0-VoiceAI.apk
 
       - name: Upload APK to Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: XiaoxinPadPro2025-Optimizer-v3.0-Widget-APK
-          path: XiaoxinPadPro2025-Optimizer-v3.0.0-Widget.apk
+          name: XiaoxinPadPro2025-Optimizer-v4.0-VoiceAI-APK
+          path: XiaoxinPadPro2025-Optimizer-v4.0.0-VoiceAI.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.0
-          name: "Xiaoxin Pad Pro 12.7 (2025) Optimizer v3.0.0 — Widget Giải Phóng RAM Chạy Nền"
+          tag_name: v4.0.0
+          name: "Xiaoxin Pad Pro 12.7 (2025) Optimizer v4.0.0 — Trợ Lý Giọng Nói Tiếng Việt AI + Widget RAM"
           body: |
-            ### Bản v3.0.0: Bổ sung Widget Màn Hình Chính & Chạy Nền Giải Phóng RAM Tự Động!
-            - **Widget Màn Hình Chính (`Xiaoxin Giải Phóng RAM`)**: Hiển thị trực tiếp dung lượng RAM đang dùng (`GB` & `%`) ngoài màn hình chính cùng nút **`⚡ Dọn RAM` 1 chạm** không cần mở ứng dụng!
-            - **Hoạt động độc lập 100% không cần ADB / Shizuku**: Tự đóng các tiến trình rác ngầm (`killBackgroundProcesses`), tự động dọn sâu thêm (`am kill-all` + `trim-caches`) nếu đang mở cổng ADB.
-            - **Dịch vụ Chạy Nền Thông Minh (`RamGuardService`)**: Tự cập nhật thông số RAM cho Widget mỗi 20 giây khi sáng màn hình, **tự ngủ đông 0% hao pin khi tắt màn hình**, và tự động dọn RAM nền khi mức sử dụng vượt `80%`.
-            - **Hỗ trợ cả ROM Quốc tế (`TB373FU` ZUI 17.5 Android 16) & ROM Nội địa (`TB375FC` ZUI 16)**.
-          files: XiaoxinPadPro2025-Optimizer-v3.0.0-Widget.apk
+            ### Bản v4.0.0: Tích hợp Trợ Lý Giọng Nói Tiếng Việt AI (`Tiểu Tân AI`) + Nút Mic trên Widget!
+            - **Kết hợp tinh hoa mã nguồn mở (`Dicio` On-Device Skills + `Xiaozhi` Đàm thoại liên tục + AI Đám mây không cần Key)**:
+              1. **Điều khiển thiết bị trực tiếp bằng Tiếng Việt (< 0.2s)**: *"Dọn RAM"*, *"Mở YouTube / Mở [tên bất kỳ app nào]"*, *"Mở nhạc [tên bài hát]"*, *"Tìm Google..."*, *"Tăng/Giảm âm lượng"*, *"Màn hình 144 héc"*, *"Pin còn bao nhiêu"*, *"Mấy giờ rồi"*.
+              2. **Đàm thoại AI Tiếng Việt thông minh**: Hỏi đáp mọi kiến thức, dịch thuật, trò chuyện liên tục rảnh tay bằng giọng đọc tiếng Việt tự nhiên (tích hợp sẵn AI miễn phí không cần nhập Key + tùy chọn gắn khóa Gemini 2.5 Flash riêng).
+              3. **Nút `🎙️ Nói` ngay trên Widget Màn Hình Chính** & hỗ trợ đặt làm **Trợ lý kỹ thuật số mặc định của Android (`ACTION_ASSIST`)**!
+          files: XiaoxinPadPro2025-Optimizer-v4.0.0-VoiceAI.apk
           draft: false
           prerelease: false

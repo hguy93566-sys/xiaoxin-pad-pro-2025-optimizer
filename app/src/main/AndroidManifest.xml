@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Local Wireless ADB socket & mDNS discovery permissions -->
+    <!-- Network & Local Wireless ADB permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -11,14 +11,26 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- Vietnamese Voice Assistant microphone permission -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- Background RAM Cleaner & Boot Auto-Start permissions -->
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- Needed on Android 11+ to inspect installed system & bloatware packages -->
+    <!-- Inspect installed system & bloatware packages -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -36,6 +48,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Register as Digital Voice Assistant option on Android -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
@@ -61,11 +80,11 @@
                 android:value="Background RAM usage monitor and home screen widget auto-optimizer" />
         </service>
 
-        <!-- Home Screen RAM Booster Widget -->
+        <!-- Home Screen RAM Booster + Voice Assistant Widget -->
         <receiver
             android:name=".widget.XiaoxinBoostWidgetProvider"
             android:exported="true"
-            android:label="Xiaoxin Giải Phóng RAM">
+            android:label="Xiaoxin AI &amp; Giải Phóng RAM">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="vn.xiaoxin.optimizer.action.WIDGET_BOOST_NOW" />

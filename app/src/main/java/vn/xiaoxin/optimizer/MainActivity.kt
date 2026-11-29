@@ -16,7 +16,9 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -43,6 +45,7 @@ import vn.xiaoxin.optimizer.databinding.DialogWirelessAdbBinding
 import vn.xiaoxin.optimizer.shizuku.ShellResult
 import vn.xiaoxin.optimizer.shizuku.ShizukuShellManager
 import vn.xiaoxin.optimizer.ui.BloatAppAdapter
+import vn.xiaoxin.optimizer.voice.VietnameseVoiceAssistant
 import vn.xiaoxin.optimizer.widget.RamBoostEngine
 import vn.xiaoxin.optimizer.widget.RamGuardService
 import vn.xiaoxin.optimizer.widget.XiaoxinBoostWidgetProvider
@@ -55,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var shizukuManager: ShizukuShellManager
     private lateinit var adapter: BloatAppAdapter
+    private lateinit var voiceAssistant: VietnameseVoiceAssistant
 
     private val allScannedItems = mutableListOf<AppItemUi>()
     private val selectedPackages = mutableSetOf<String>()
@@ -72,6 +76,20 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { _ ->
         RamGuardService.startServiceSafely(this)
+    }
+
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            voiceAssistant.startListening()
+        } else {
+            Toast.makeText(
+                this,
+                "Cần cấp quyền Micro để Trợ lý nghe giọng nói tiếng Việt!",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private val adbStatusReceiver = object : BroadcastReceiver() {
@@ -94,7 +112,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.tvLogs.text =
-            "Sẵn sàng (v3.0 — Tích hợp Widget Giải phóng RAM chạy nền + Wireless ADB).\n"
+            "Sẵn sàng (v4.0 — Trợ lý Giọng nói Tiếng Việt AI + Widget Dọn RAM Chạy Nền).\n"
 
         ContextCompat.registerReceiver(
             this,
@@ -113,6 +131,7 @@ class MainActivity : AppCompatActivity() {
         }
         shizukuManager.registerListeners()
 
+        setupVoiceAssistant()
         setupHeaderAndTabs()
         setupRamWidgetCard()
         setupDebloatTab()
@@ -123,7 +142,6 @@ class MainActivity : AppCompatActivity() {
         refreshConnectionBanner()
         reloadPackages()
 
-        // Ensure background RAM guard service starts if enabled
         if (RamBoostEngine.isBackgroundGuardEnabled(this)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -135,7 +153,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Auto-reconnect built-in Wireless ADB / TCP 5555 silently
         if (!WirelessAdbShellEngine.isConnected(this)) {
             lifecycleScope.launch {
                 val (ok, msg) = WirelessAdbShellEngine.tryAutoConnect(this@MainActivity)
@@ -144,6 +161,29 @@ class MainActivity : AppCompatActivity() {
                 }
                 refreshConnectionBanner()
             }
+        }
+
+        handleAssistOrWidgetVoiceIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAssistOrWidgetVoiceIntent(intent)
+    }
+
+    private fun handleAssistOrWidgetVoiceIntent(intent: Intent?) {
+        val action = intent?.action ?: return
+        val shouldAutoListen = action == ACTION_START_VOICE_ASSISTANT ||
+            action == Intent.ACTION_ASSIST ||
+            action == Intent.ACTION_VOICE_COMMAND ||
+            intent.getBooleanExtra(EXTRA_AUTO_LISTEN, false)
+
+        if (shouldAutoListen) {
+            binding.tabLayout.getTabAt(0)?.select()
+            binding.root.postDelayed({
+                requestMicAndListen()
+            }, 250L)
         }
     }
 
@@ -168,8 +208,149 @@ class MainActivity : AppCompatActivity() {
             unregisterReceiver(adbStatusReceiver)
         } catch (_: Throwable) {
         }
+        voiceAssistant.destroy()
         shizukuManager.unregisterListeners()
     }
+
+    // ==================== TAB 0: VIETNAMESE VOICE ASSISTANT ====================
+
+    private fun setupVoiceAssistant() {
+        voiceAssistant = VietnameseVoiceAssistant(
+            context = this,
+            scope = lifecycleScope,
+            onStateChanged = { stateLabel, isListening ->
+                runOnUiThread {
+                    binding.tvVoiceState.text = stateLabel
+                    if (isListening) {
+                        binding.btnVoiceMic.text = "🔴 Đang nghe..."
+                        binding.btnVoiceMic.backgroundTintList =
+                            android.content.res.ColorStateList.valueOf(
+                                ContextCompat.getColor(this, R.color.accent_red)
+                            )
+                    } else {
+                        binding.btnVoiceMic.text = "🎙️ Bắt đầu nói"
+                        binding.btnVoiceMic.backgroundTintList =
+                            android.content.res.ColorStateList.valueOf(
+                                ContextCompat.getColor(this, R.color.accent_green)
+                            )
+                    }
+                }
+            },
+            onPartialSpeech = { partial ->
+                runOnUiThread {
+                    if (partial.isNotEmpty()) {
+                        binding.tvVoicePartial.text = partial
+                    } else {
+                        binding.tvVoicePartial.text =
+                            "Hỗ trợ: 'Dọn RAM', 'Mở YouTube', 'Tìm YouTube nhạc...', 'Pin còn bao nhiêu', 'Tăng âm lượng', hoặc hỏi AI!"
+                    }
+                }
+            },
+            onTurnAdded = { role, message ->
+                runOnUiThread {
+                    val prefix = if (role == "user") "🗣️ Bạn" else "🤖 Tiểu Tân AI"
+                    binding.tvVoiceChatHistory.append("$prefix: $message\n\n")
+                    binding.scrollVoiceChat.post {
+                        binding.scrollVoiceChat.fullScroll(View.FOCUS_DOWN)
+                    }
+                    updateLiveRamUi()
+                }
+            }
+        )
+
+        binding.btnVoiceMic.setOnClickListener {
+            requestMicAndListen()
+        }
+
+        binding.btnStopVoiceTts.setOnClickListener {
+            voiceAssistant.stopSpeaking()
+            voiceAssistant.stopListening()
+        }
+
+        binding.switchContinuousVoice.setOnCheckedChangeListener { _, isChecked ->
+            voiceAssistant.continuousMode = isChecked
+        }
+
+        binding.btnClearVoiceChat.setOnClickListener {
+            voiceAssistant.clearConversation()
+            binding.tvVoiceChatHistory.text =
+                "🤖 Tiểu Tân AI: Đã làm mới cuộc trò chuyện. Chạm '🎙️ Bắt đầu nói' để ra lệnh nhé!\n\n"
+        }
+
+        binding.btnAiSettings.setOnClickListener {
+            showGeminiKeyDialog()
+        }
+
+        val sendTypedAction = {
+            val txt = binding.etVoiceTextInput.text?.toString()?.trim() ?: ""
+            if (txt.isNotEmpty()) {
+                binding.etVoiceTextInput.setText("")
+                voiceAssistant.submitTextCommand(txt)
+            }
+        }
+
+        binding.btnSendVoiceText.setOnClickListener { sendTypedAction() }
+        binding.etVoiceTextInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendTypedAction()
+                true
+            } else {
+                false
+            }
+        }
+
+        binding.chipCmdRam.setOnClickListener {
+            voiceAssistant.submitTextCommand("Giải phóng RAM ngay")
+        }
+        binding.chipCmdBattery.setOnClickListener {
+            voiceAssistant.submitTextCommand("Pin còn bao nhiêu phần trăm")
+        }
+        binding.chipCmdYoutube.setOnClickListener {
+            voiceAssistant.submitTextCommand("Mở nhạc Lofi chill trên YouTube")
+        }
+        binding.chipCmdAskAi.setOnClickListener {
+            voiceAssistant.submitTextCommand("Cho tôi 3 mẹo sử dụng Xiaoxin Pad Pro 12.7 bền pin nhất")
+        }
+    }
+
+    private fun requestMicAndListen() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            voiceAssistant.toggleListening()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun showGeminiKeyDialog() {
+        val prefs = getSharedPreferences(VietnameseVoiceAssistant.PREFS_VOICE, Context.MODE_PRIVATE)
+        val currentKey = prefs.getString(VietnameseVoiceAssistant.KEY_GEMINI_API, "") ?: ""
+
+        val input = EditText(this).apply {
+            hint = "Để trống để dùng AI miễn phí tích hợp sẵn, hoặc dán Gemini API Key (AIza...)"
+            setText(currentKey)
+            setPadding(48, 36, 48, 36)
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Cấu hình Bộ Não AI Tiếng Việt")
+            .setMessage(
+                "Mặc định ứng dụng đã tích hợp sẵn AI đám mây miễn phí (không cần nhập Key vẫn hỏi đáp tiếng Việt thoải mái).\n\n" +
+                    "Nếu bạn có khóa Google Gemini 2.5 Flash riêng, có thể dán vào dưới đây để tốc độ cao hơn nữa:"
+            )
+            .setView(input)
+            .setPositiveButton("Lưu") { _, _ ->
+                prefs.edit()
+                    .putString(VietnameseVoiceAssistant.KEY_GEMINI_API, input.text?.toString()?.trim() ?: "")
+                    .apply()
+                Toast.makeText(this, "Đã lưu cấu hình AI!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    // ==================== RAM WIDGET & LIVE TICKER ====================
 
     private fun startLiveRamTicker() {
         liveRamTickerJob?.cancel()
@@ -243,7 +424,7 @@ class MainActivity : AppCompatActivity() {
             if (pinned) {
                 Toast.makeText(
                     this,
-                    "Hãy bấm 'Thêm / Add' trên hộp thoại vừa hiện để đặt Widget ra màn hình chính!",
+                    "Hãy bấm 'Thêm / Add' trên hộp thoại vừa hiện để đặt Widget (có cả nút 🎙️ Nói & ⚡ Dọn RAM) ra màn hình chính!",
                     Toast.LENGTH_LONG
                 ).show()
                 return
@@ -251,12 +432,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("Cách đặt Widget Giải Phóng RAM ra Màn hình chính")
+            .setTitle("Cách đặt Widget AI & Giải Phóng RAM")
             .setMessage(
-                "Trên màn hình chính ZUI:\n\n" +
-                    "1. Nhấn giữ vào khoảng trống trên Màn hình chính -> chọn 'Tiện ích (Widgets)'.\n" +
-                    "2. Kéo xuống tìm 'Xiaoxin Pad Pro Optimizer' -> Kéo thẻ 'Xiaoxin Giải Phóng RAM' thả ra màn hình!\n" +
-                    "3. Từ giờ bạn chỉ cần chạm nút '⚡ Dọn RAM' ngay ngoài màn hình chính là máy tự giải phóng RAM tức thì."
+                "Nhấn giữ vào khoảng trống trên Màn hình chính -> chọn 'Tiện ích (Widgets)' -> kéo thẻ 'Xiaoxin AI & Giải Phóng RAM' thả ra màn hình!"
             )
             .setPositiveButton("Đã hiểu", null)
             .show()
@@ -276,7 +454,7 @@ class MainActivity : AppCompatActivity() {
         when {
             localAdbConnected -> {
                 binding.tvShizukuStatus.text =
-                    "Trạng thái: ✅ Đã kết nối ADB Trực Tiếp (Dọn sâu & Xóa App Hệ Thống sẵn sàng)"
+                    "Trạng thái: ✅ Đã kết nối ADB Trực Tiếp + Trợ Lý Giọng Nói Tiếng Việt Sẵn Sàng"
                 binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
                 binding.btnConnectShizuku.text = "Đã kết nối"
             }
@@ -288,7 +466,7 @@ class MainActivity : AppCompatActivity() {
             }
             else -> {
                 binding.tvShizukuStatus.text =
-                    "⚡ Widget Giải Phóng RAM chạy nền: Đang hoạt động (Không cần ADB)"
+                    "🎙️ Trợ Lý Giọng Nói & Widget RAM Chạy Nền: Đang hoạt động sẵn sàng"
                 binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_blue))
                 binding.btnConnectShizuku.text = "Kết nối ADB sâu"
             }
@@ -319,9 +497,10 @@ class MainActivity : AppCompatActivity() {
         binding.tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab?) {
                 val pos = tab?.position ?: 0
-                binding.panelOptimize.visibility = if (pos == 0) View.VISIBLE else View.GONE
-                binding.panelDebloat.visibility = if (pos == 1) View.VISIBLE else View.GONE
-                binding.panelLogs.visibility = if (pos == 2) View.VISIBLE else View.GONE
+                binding.panelVoice.visibility = if (pos == 0) View.VISIBLE else View.GONE
+                binding.panelOptimize.visibility = if (pos == 1) View.VISIBLE else View.GONE
+                binding.panelDebloat.visibility = if (pos == 2) View.VISIBLE else View.GONE
+                binding.panelLogs.visibility = if (pos == 3) View.VISIBLE else View.GONE
             }
 
             override fun onTabUnselected(tab: TabLayout.Tab?) {}
@@ -470,9 +649,7 @@ class MainActivity : AppCompatActivity() {
         binding.rvApps.layoutManager = LinearLayoutManager(this)
         binding.rvApps.adapter = adapter
 
-        binding.btnRefreshApps.setOnClickListener {
-            reloadPackages()
-        }
+        binding.btnRefreshApps.setOnClickListener { reloadPackages() }
 
         binding.etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -482,9 +659,7 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        binding.chipGroupFilter.setOnCheckedStateChangeListener { _, _ ->
-            applyFilters()
-        }
+        binding.chipGroupFilter.setOnCheckedStateChangeListener { _, _ -> applyFilters() }
 
         binding.btnSelectRecommended.setOnClickListener {
             var countAdded = 0
@@ -508,22 +683,14 @@ class MainActivity : AppCompatActivity() {
             updateSelectedCounter()
         }
 
-        binding.btnUninstallSelected.setOnClickListener {
-            confirmAndUninstallSelected()
-        }
-
-        binding.btnRestoreSelected.setOnClickListener {
-            confirmAndRestoreSelected()
-        }
+        binding.btnUninstallSelected.setOnClickListener { confirmAndUninstallSelected() }
+        binding.btnRestoreSelected.setOnClickListener { confirmAndRestoreSelected() }
     }
 
     private fun syncSelectedSetFromVisibleItems() {
         adapter.getCurrentItems().forEach { item ->
-            if (item.isSelected) {
-                selectedPackages.add(item.packageName)
-            } else {
-                selectedPackages.remove(item.packageName)
-            }
+            if (item.isSelected) selectedPackages.add(item.packageName)
+            else selectedPackages.remove(item.packageName)
         }
     }
 
@@ -604,7 +771,6 @@ class MainActivity : AppCompatActivity() {
                         )
                     )
                 }
-
                 result
             }
 
@@ -621,31 +787,17 @@ class MainActivity : AppCompatActivity() {
 
         val filtered = allScannedItems.filter { item ->
             item.isSelected = item.packageName in selectedPackages
-
             val matchesTab = when (checkedChipId) {
-                R.id.chipInstalledBloat -> {
-                    item.safetyLevel != SafetyLevel.USER_SCAN && item.state == AppInstallState.ACTIVE
-                }
-                R.id.chipAllCurated -> {
-                    item.safetyLevel != SafetyLevel.USER_SCAN
-                }
-                R.id.chipRemovedOnly -> {
-                    item.state == AppInstallState.UNINSTALLED || item.state == AppInstallState.DISABLED
-                }
-                R.id.chipAllSystemScan -> {
-                    true
-                }
+                R.id.chipInstalledBloat -> item.safetyLevel != SafetyLevel.USER_SCAN && item.state == AppInstallState.ACTIVE
+                R.id.chipAllCurated -> item.safetyLevel != SafetyLevel.USER_SCAN
+                R.id.chipRemovedOnly -> item.state == AppInstallState.UNINSTALLED || item.state == AppInstallState.DISABLED
+                R.id.chipAllSystemScan -> true
                 else -> item.safetyLevel != SafetyLevel.USER_SCAN && item.state == AppInstallState.ACTIVE
             }
-
-            val matchesSearch = if (query.isEmpty()) {
-                true
-            } else {
+            val matchesSearch = query.isEmpty() ||
                 item.displayName.lowercase().contains(query) ||
-                    item.packageName.lowercase().contains(query) ||
-                    item.description.lowercase().contains(query)
-            }
-
+                item.packageName.lowercase().contains(query) ||
+                item.description.lowercase().contains(query)
             matchesTab && matchesSearch
         }
 
@@ -657,8 +809,7 @@ class MainActivity : AppCompatActivity() {
     private fun hasSafeAlternativeKeyboard(packagesBeingRemoved: Set<String>): Boolean {
         return try {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            val enabledImes = imm.enabledInputMethodList
-            enabledImes.any { ime -> ime.packageName !in packagesBeingRemoved }
+            imm.enabledInputMethodList.any { ime -> ime.packageName !in packagesBeingRemoved }
         } catch (_: Throwable) {
             false
         }
@@ -672,13 +823,10 @@ class MainActivity : AppCompatActivity() {
         if (!ensureShellReady()) return
 
         val targets = allScannedItems.filter { it.packageName in selectedPackages }
-        val removingKeyboard = targets.any { it.isKeyboard }
-        if (removingKeyboard && !hasSafeAlternativeKeyboard(selectedPackages)) {
+        if (targets.any { it.isKeyboard } && !hasSafeAlternativeKeyboard(selectedPackages)) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Cảnh báo an toàn bàn phím!")
-                .setMessage(
-                    "Bạn đang chọn gỡ bàn phím mặc định nhưng máy CHƯA bật bàn phím thay thế nào khác (như Gboard hoặc Laban Key)!"
-                )
+                .setMessage("Máy CHƯA bật bàn phím thay thế nào khác (như Gboard hoặc Laban Key)!")
                 .setPositiveButton("Đã hiểu", null)
                 .show()
             return
@@ -690,9 +838,7 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Xác nhận gỡ ${targets.size} ứng dụng (User 0)")
             .setMessage("Các ứng dụng sau sẽ được gỡ khỏi User 0:\n\n$previewNames$moreSuffix")
-            .setPositiveButton("Gỡ ngay") { _, _ ->
-                executeBatchUninstall(targets)
-            }
+            .setPositiveButton("Gỡ ngay") { _, _ -> executeBatchUninstall(targets) }
             .setNegativeButton("Hủy", null)
             .show()
     }
@@ -700,39 +846,30 @@ class MainActivity : AppCompatActivity() {
     private fun executeBatchUninstall(targets: List<AppItemUi>) {
         binding.progressBar.visibility = View.VISIBLE
         lifecycleScope.launch {
-            appendLog("=== BẮT ĐẦU GỠ ${targets.size} ỨNG DỤNG ===")
             var okCount = 0
             var failCount = 0
-
             for (item in targets) {
                 if (ZuiBloatwareCatalog.isProtected(item.packageName)) continue
-
                 val uninstallRes = executeShell("pm uninstall -k --user 0 ${item.packageName}")
                 if (uninstallRes.success && uninstallRes.output.contains("Success", ignoreCase = true)) {
                     okCount++
                     selectedPackages.remove(item.packageName)
-                    appendLog("[OK - Đã gỡ] ${item.displayName} (${item.packageName})")
+                    appendLog("[OK - Đã gỡ] ${item.displayName}")
                 } else {
                     val disableRes = executeShell("pm disable-user --user 0 ${item.packageName}")
                     if (disableRes.success) {
                         okCount++
                         selectedPackages.remove(item.packageName)
-                        appendLog("[OK - Đã đóng băng] ${item.displayName} (${item.packageName})")
+                        appendLog("[OK - Đã đóng băng] ${item.displayName}")
                     } else {
                         failCount++
                         appendLog("[LỖI] ${item.packageName} -> ${uninstallRes.output}")
                     }
                 }
             }
-
-            appendLog("=== HOÀN TẤT: Thành công $okCount | Thất bại $failCount ===")
             binding.progressBar.visibility = View.GONE
             reloadPackages()
-            Toast.makeText(
-                this@MainActivity,
-                "Đã xử lý xong: Thành công $okCount, lỗi $failCount",
-                Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(this@MainActivity, "Thành công $okCount, lỗi $failCount", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -762,18 +899,12 @@ class MainActivity : AppCompatActivity() {
                     }
                     binding.progressBar.visibility = View.GONE
                     reloadPackages()
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Đã khôi phục $restored/${targets.size} ứng dụng",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(this@MainActivity, "Đã khôi phục $restored/${targets.size} ứng dụng", Toast.LENGTH_LONG).show()
                 }
             }
             .setNegativeButton("Hủy", null)
             .show()
     }
-
-    // ==================== SYSTEM OPTIMIZER CONTROLS ====================
 
     private fun setupOptimizeTab() {
         binding.btnOneClickOptimize.setOnClickListener {
@@ -892,16 +1023,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupLogTab() {
-        binding.btnClearLogs.setOnClickListener {
-            binding.tvLogs.text = ""
-        }
+        binding.btnClearLogs.setOnClickListener { binding.tvLogs.text = "" }
     }
 
     private fun appendLog(line: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         binding.tvLogs.append("[$time] $line\n")
-        binding.scrollLogs.post {
-            binding.scrollLogs.fullScroll(View.FOCUS_DOWN)
-        }
+        binding.scrollLogs.post { binding.scrollLogs.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    companion object {
+        const val ACTION_START_VOICE_ASSISTANT = "vn.xiaoxin.optimizer.action.START_VOICE_ASSISTANT"
+        const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
     }
 }

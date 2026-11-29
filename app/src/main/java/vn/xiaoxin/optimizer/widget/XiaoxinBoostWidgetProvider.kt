@@ -129,6 +129,19 @@ class XiaoxinBoostWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.btnWidgetBoost, boostPending)
 
+            val voiceIntent = Intent(context, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_START_VOICE_ASSISTANT
+                putExtra(MainActivity.EXTRA_AUTO_LISTEN, true)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val voicePending = PendingIntent.getActivity(
+                context,
+                3003,
+                voiceIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.btnWidgetVoice, voicePending)
+
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }

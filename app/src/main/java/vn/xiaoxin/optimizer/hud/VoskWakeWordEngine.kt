@@ -85,11 +85,12 @@ class VoskWakeWordEngine(
             var recorder: AudioRecord? = null
 
             try {
-                recognizer = try {
+                val activeRec = try {
                     Recognizer(loadedModel, SAMPLE_RATE.toFloat(), grammar)
                 } catch (_: Throwable) {
                     Recognizer(loadedModel, SAMPLE_RATE.toFloat())
                 }
+                recognizer = activeRec
 
                 val minBuf = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE,
@@ -156,8 +157,8 @@ class VoskWakeWordEngine(
                         speechHangoverChunks--
                     }
 
-                    val isUtteranceEnd = recognizer.acceptWaveForm(pcmBuffer, readCount)
-                    val jsonStr = if (isUtteranceEnd) recognizer.result else recognizer.partialResult
+                    val isUtteranceEnd = activeRec.acceptWaveForm(pcmBuffer, readCount)
+                    val jsonStr = if (isUtteranceEnd) activeRec.result else activeRec.partialResult
                     val fieldKey = if (isUtteranceEnd) "text" else "partial"
                     val text = extractField(jsonStr, fieldKey)
 
@@ -201,7 +202,7 @@ class VoskWakeWordEngine(
                     }
 
                     if (speechHangoverChunks == 0 && !isUtteranceEnd) {
-                        recognizer.reset()
+                        activeRec.reset()
                     }
                 }
 

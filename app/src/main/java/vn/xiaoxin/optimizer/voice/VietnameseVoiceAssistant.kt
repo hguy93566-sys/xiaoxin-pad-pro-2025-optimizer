@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -78,9 +79,10 @@ class VietnameseVoiceAssistant(
 
     init {
         initTts()
-        // Pre-warm Offline BM25 Knowledge Base in background
+        // Pre-warm Offline BM25 Knowledge Base & Alexa MASSIVE Voice Intent Classifier in background
         scope.launch(Dispatchers.IO) {
             OfflineKnowledgeEngine.ensureLoaded(context)
+            VoiceIntentClassifier.ensureLoaded(context)
         }
     }
 
@@ -489,6 +491,130 @@ class VietnameseVoiceAssistant(
         // 7. Instant Offline Math & Currency/Unit Conversions
         OfflineKnowledgeEngine.evaluateMathOrConversion(rawInput)?.let { mathAns ->
             return mathAns
+        }
+
+        // 7b. Voice Notes & Reminders ("ghi chú ...", "nhắc tôi ...", "đọc ghi chú")
+        if (norm.startsWith("doc ghi chu") || norm.startsWith("xem ghi chu") || norm.contains("danh sach nhac nho")) {
+            val notes = VoiceIntentClassifier.getVoiceNotes(context)
+            return if (notes.isEmpty()) {
+                "Hiện bạn chưa lưu ghi chú giọng nói nào."
+            } else {
+                "Bạn đang có ${notes.size} ghi chú: " + notes.takeLast(5).joinToString("; ")
+            }
+        }
+        if (norm == "xoa ghi chu" || norm == "xoa tat ca ghi chu") {
+            VoiceIntentClassifier.clearVoiceNotes(context)
+            return "Đã xóa sạch danh sách ghi chú giọng nói."
+        }
+        for (notePrefix in listOf("ghi chu ", "luu ghi chu ", "nhac toi ", "nhac nho ")) {
+            if (norm.startsWith(notePrefix)) {
+                val content = rawInput.substring(notePrefix.length).trim()
+                if (content.isNotEmpty()) {
+                    VoiceIntentClassifier.addVoiceNote(context, content)
+                    return "Đã lưu ghi chú: $content."
+                }
+            }
+        }
+
+        // 7c. Countdown Timer ("hẹn giờ 5 phút", "đếm ngược 30 giây")
+        if (norm.contains("hen gio") || norm.contains("dem nguoc")) {
+            val secs = VoiceIntentClassifier.parseSpokenTimerSeconds(rawInput)
+            if (secs != null && secs > 0) {
+                withContext(Dispatchers.Main) {
+                    try {
+                        val timerIntent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                            putExtra(AlarmClock.EXTRA_LENGTH, secs)
+                            putExtra(AlarmClock.EXTRA_MESSAGE, "Tiểu Tân hẹn giờ")
+                            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(timerIntent)
+                    } catch (_: Throwable) {
+                    }
+                }
+                val minsPart = secs / 60
+                val secsPart = secs % 60
+                val label = if (minsPart > 0 && secsPart > 0) "$minsPart phút $secsPart giây"
+                else if (minsPart > 0) "$minsPart phút" else "$secsPart giây"
+                return "Đã bắt đầu đếm ngược $label cho bạn!"
+            }
+        }
+
+        // 7d. Set Alarm ("đặt báo thức 6 giờ 30 sáng", "gọi tôi dậy lúc 7 giờ")
+        if (norm.contains("bao thuc") || norm.contains("goi toi day") || norm.contains("danh thuc")) {
+            val hm = VoiceIntentClassifier.parseSpokenAlarmTime(rawInput)
+            if (hm != null) {
+                withContext(Dispatchers.Main) {
+                    try {
+                        val alarmIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                            putExtra(AlarmClock.EXTRA_HOUR, hm.first)
+                            putExtra(AlarmClock.EXTRA_MINUTES, hm.second)
+                            putExtra(AlarmClock.EXTRA_MESSAGE, "Báo thức Tiểu Tân")
+                            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(alarmIntent)
+                    } catch (_: Throwable) {
+                    }
+                }
+                val hh = String.format(Locale.US, "%02d", hm.first)
+                val mm = String.format(Locale.US, "%02d", hm.second)
+                return "Đã đặt báo thức lúc $hh giờ $mm phút cho bạn!"
+            }
+        }
+
+        // 7e. Run Trained Amazon Alexa MASSIVE (16,521 vi-VN Utterances) Voice Intent Classifier!
+        val nlu = VoiceIntentClassifier.classify(context, rawInput)
+        if (nlu != null && nlu.probability >= 0.58) {
+            when (nlu.intent) {
+                "audio_volume_up" -> {
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val next = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + (max * 0.25).roundToInt().coerceAtLeast(1)).coerceAtMost(max)
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, AudioManager.FLAG_SHOW_UI)
+                    return "Đã tăng âm lượng lên ${(next * 100) / max} phần trăm."
+                }
+                "audio_volume_down" -> {
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val next = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) - (max * 0.25).roundToInt().coerceAtLeast(1)).coerceAtLeast(0)
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, AudioManager.FLAG_SHOW_UI)
+                    return "Đã giảm âm lượng xuống ${(next * 100) / max} phần trăm."
+                }
+                "audio_volume_mute" -> {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
+                    return "Đã tắt tiếng phương tiện."
+                }
+                "datetime_query" -> {
+                    val now = Date()
+                    val timeFmt = SimpleDateFormat("HH 'giờ' mm 'phút'", Locale("vi", "VN")).format(now)
+                    val dateFmt = SimpleDateFormat("EEEE, 'ngày' dd 'tháng' MM 'năm' yyyy", Locale("vi", "VN")).format(now)
+                    return "Bây giờ là $timeFmt, $dateFmt."
+                }
+                "alarm_set" -> {
+                    VoiceIntentClassifier.parseSpokenAlarmTime(rawInput)?.let { (h, m) ->
+                        withContext(Dispatchers.Main) {
+                            try {
+                                context.startActivity(
+                                    Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                                        putExtra(AlarmClock.EXTRA_HOUR, h)
+                                        putExtra(AlarmClock.EXTRA_MINUTES, m)
+                                        putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            } catch (_: Throwable) {}
+                        }
+                        return "Đã đặt báo thức lúc $h giờ $m phút!"
+                    }
+                }
+                "general_joke" -> {
+                    return VoiceIntentClassifier.VIETNAMESE_JOKES.random()
+                }
+                "general_greet" -> {
+                    if (norm.split(' ').size <= 5) {
+                        return "Xin chào! Tiểu Tân luôn sẵn sàng ở góc màn hình. Bạn cần mình dọn RAM, đặt báo thức, mở nhạc hay giải đáp điều gì nào?"
+                    }
+                }
+            }
         }
 
         // 8. Search on YouTube / Play music

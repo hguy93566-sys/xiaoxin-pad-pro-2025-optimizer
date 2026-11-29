@@ -33,7 +33,7 @@
                     android:id="@+id/tvAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân Offline AI v6.0"
+                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân Voice AI Pro v7.0"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />

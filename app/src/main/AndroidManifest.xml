@@ -12,9 +12,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
-    <!-- Real-Time Corner HUD Overlay & Vietnamese Wake-Word Microphone -->
+    <!-- Real-Time Corner HUD Overlay, Alarm/Timer & Vietnamese Wake-Word Microphone -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <!-- Background RAM Cleaner & Boot Auto-Start permissions -->
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />

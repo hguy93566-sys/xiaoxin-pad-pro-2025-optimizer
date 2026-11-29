@@ -411,7 +411,7 @@ class MainActivity : AppCompatActivity() {
                 OfflineKnowledgeEngine.readMetadata(this@MainActivity)
             }
             binding.tvOfflineDbStatus.text =
-                "📚 Kho Offline (${meta.version}): ${meta.kbEntries} mục Bách Khoa Wikipedia ViQuAD 2.0 & Y tế • ${meta.uadPackages} gói UAD-ng • 50.000 từ Giọng nói VN"
+                "📚 Kho AI Offline: ${meta.kbEntries} mục (Hội thoại AI Alpaca-GPT4 + Wikipedia + Y tế) • ${meta.massiveVoiceUtterances} mẫu NLU Giọng nói Alexa • ${meta.uadPackages} gói UAD-ng"
         }
     }
 

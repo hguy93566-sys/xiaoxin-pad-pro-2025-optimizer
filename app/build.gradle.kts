@@ -11,8 +11,8 @@ android {
         applicationId = "vn.xiaoxin.optimizer"
         minSdk = 28
         targetSdk = 34
-        versionCode = 600
-        versionName = "6.0.0"
+        versionCode = 700
+        versionName = "7.0.0"
 
         ndk {
             abiFilters += "arm64-v8a"

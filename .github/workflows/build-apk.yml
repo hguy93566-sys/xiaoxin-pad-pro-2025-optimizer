@@ -64,27 +64,27 @@ jobs:
           KEY_PASSWORD: xiaoxin2025
         run: |
           gradle assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v7.5.0-BatteryEco.apk
+          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v7.8.0-YouTubeVoiceAI.apk
 
       - name: Upload APK to Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: XiaoxinPadPro2025-Optimizer-v7.5-BatteryEco-APK
-          path: XiaoxinPadPro2025-Optimizer-v7.5.0-BatteryEco.apk
+          name: XiaoxinPadPro2025-Optimizer-v7.8-YouTubeVoiceAI-APK
+          path: XiaoxinPadPro2025-Optimizer-v7.8.0-YouTubeVoiceAI.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.5.0
-          name: "Xiaoxin Pad Pro 12.7 (2025) v7.5.0 — Siêu Tiết Kiệm Pin (VAD) & Lệnh 'Tiểu Tân Đi Ngủ'"
+          tag_name: v7.8.0
+          name: "Xiaoxin Pad Pro 12.7 (2025) v7.8.0 — Điều Khiển YouTube Toàn Diện Bằng Giọng Nói"
           body: |
-            ### Bản v7.5.0: Tối Ưu Hóa Pin Triệt Để & Lệnh Tắt Hoàn Toàn "Tiểu Tân Đi Ngủ"!
-            1. **Cổng Lọc Âm Thanh VAD (`Voice Activity Detection`) giảm 85% CPU nghe nền**:
-               - Khi phòng yên tĩnh hoặc không có tiếng nói, cổng VAD số nguyên tự ngắt không đưa âm thanh vào mạng nơ-ron C++ Kaldi, giảm tải CPU xuống `~0.1%`!
-            2. **0.00% Pin Chờ Khi Tắt Màn Hình (`Zero-Wakeup Standby`) & Gom 1 Tiến Trình Duy Nhất**:
-               - Hủy hoàn toàn mọi bộ đếm thời gian (`Job.cancel()`) ngay khi tắt màn hình, gộp HUD và Widget về chung 1 tiến trình duy nhất, tự giãn chu kỳ làm mới khi bật Tiết kiệm pin.
-            3. **Ra lệnh `"Tiểu Tân đi ngủ"` — Tắt Hoàn Toàn 100% (`0% Pin`)**:
-               - Nói thẳng 1 câu **`"Tiểu Tân đi ngủ"`** (hoặc gọi `"Tiểu Tân"` rồi nói `"Đi ngủ"`), Tiểu Tân sẽ chào tạm biệt rồi tự tắt hoàn toàn HUD góc màn hình, ngắt Micro, giải phóng toàn bộ RAM C++ của mô hình và đóng sạch mọi tiến trình nền! (Khi nào muốn gọi dậy chỉ cần chạm nút `🎙️ Nói` trên Widget hoặc mở lại app).
-          files: XiaoxinPadPro2025-Optimizer-v7.5.0-BatteryEco.apk
+            ### Bản v7.8.0: Điều Khiển YouTube Rảnh Tay Toàn Diện (Tự Phát Bài, Chuyển Bài, Tìm Kiếm, Tua, Thoát Hoàn Toàn)
+            1. **Tự Động Phát Ngay Bài Hát / Video Không Cần Chạm Màn Hình**:
+               - Nói *"Mở nhạc Sơn Tùng"*, *"Phát bài Nơi Này Có Anh"*, *"Nghe nhạc Lofi chill"* ➔ Tiểu Tân tự lấy video đầu tiên và phát thẳng trong app YouTube!
+            2. **Tìm Kiếm Trực Tiếp & Chọn Bài Theo Số Thứ Tự**:
+               - Nói *"Tìm kiếm [từ khóa] trên YouTube"* ➔ mở thẳng danh sách kết quả trong app YouTube, sau đó nói *"Mở bài đầu tiên"*, *"Phát video số 2"*...
+            3. **Chuyển Bài, Bài Trước, Tạm Dừng, Phát Tiếp, Tua Nhanh/Lùi & Thoát YouTube (Hỗ Trợ Lệnh 1 Hơi!)**:
+               - Nói 1 hơi **`"Tiểu Tân chuyển bài"`**, **`"Tiểu Tân bài trước"`**, **`"Tiểu Tân tạm dừng"`**, **`"Tiểu Tân phát tiếp"`**, **`"Tiểu Tân thoát ra"`** hoặc bấm cụm phím điều khiển YouTube mini ngay trên HUD góc màn hình!
+          files: XiaoxinPadPro2025-Optimizer-v7.8.0-YouTubeVoiceAI.apk
           draft: false
           prerelease: false

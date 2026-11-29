@@ -341,6 +341,15 @@ class MainActivity : AppCompatActivity() {
         binding.chipCmdYoutube.setOnClickListener {
             voiceAssistant.submitTextCommand("Mở nhạc Lofi chill trên YouTube")
         }
+        binding.chipCmdYtNext.setOnClickListener {
+            voiceAssistant.submitTextCommand("Chuyển bài")
+        }
+        binding.chipCmdYtSearch.setOnClickListener {
+            voiceAssistant.submitTextCommand("Tìm kiếm nhạc trẻ remix trên YouTube")
+        }
+        binding.chipCmdYtExit.setOnClickListener {
+            voiceAssistant.submitTextCommand("Thoát YouTube")
+        }
         binding.chipCmdAskAi.setOnClickListener {
             voiceAssistant.submitTextCommand("Cho tôi 3 mẹo sử dụng Xiaoxin Pad Pro 12.7 bền pin nhất")
         }

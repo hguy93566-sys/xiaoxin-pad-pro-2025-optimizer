@@ -42,6 +42,7 @@ import vn.xiaoxin.optimizer.MainActivity
 import vn.xiaoxin.optimizer.R
 import vn.xiaoxin.optimizer.databinding.OverlayFloatingHudBinding
 import vn.xiaoxin.optimizer.voice.VietnameseVoiceAssistant
+import vn.xiaoxin.optimizer.voice.YoutubeMediaController
 import vn.xiaoxin.optimizer.widget.RamBoostEngine
 import vn.xiaoxin.optimizer.widget.XiaoxinBoostWidgetProvider
 import kotlin.math.abs
@@ -223,9 +224,33 @@ class FloatingHudService : Service() {
                     triggerAssistantSession(fromWakeWord = true)
                 }
             },
-            onSleepPhraseDetected = {
+            onQuickActionDetected = { action ->
                 scope.launch(Dispatchers.Main) {
-                    SleepShutdownManager.putTieuTanToSleep(this@FloatingHudService, speakFarewell = true)
+                    when (action) {
+                        QuickWakeAction.SLEEP -> {
+                            SleepShutdownManager.putTieuTanToSleep(this@FloatingHudService, speakFarewell = true)
+                        }
+                        QuickWakeAction.YOUTUBE_NEXT -> {
+                            val msg = YoutubeMediaController.nextTrack(this@FloatingHudService)
+                            Toast.makeText(applicationContext, "⏭️ $msg", Toast.LENGTH_SHORT).show()
+                        }
+                        QuickWakeAction.YOUTUBE_PREV -> {
+                            val msg = YoutubeMediaController.previousTrack(this@FloatingHudService)
+                            Toast.makeText(applicationContext, "⏮️ $msg", Toast.LENGTH_SHORT).show()
+                        }
+                        QuickWakeAction.YOUTUBE_PAUSE -> {
+                            val msg = YoutubeMediaController.pausePlayback(this@FloatingHudService)
+                            Toast.makeText(applicationContext, "⏸️ $msg", Toast.LENGTH_SHORT).show()
+                        }
+                        QuickWakeAction.YOUTUBE_RESUME -> {
+                            val msg = YoutubeMediaController.resumePlayback(this@FloatingHudService)
+                            Toast.makeText(applicationContext, "▶️ $msg", Toast.LENGTH_SHORT).show()
+                        }
+                        QuickWakeAction.YOUTUBE_EXIT -> {
+                            val msg = YoutubeMediaController.exitYoutubeCompletely(this@FloatingHudService)
+                            Toast.makeText(applicationContext, "🚪 $msg", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             },
             onEngineStatus = { ready, _ ->
@@ -266,7 +291,7 @@ class FloatingHudService : Service() {
             } else {
                 "🎙️ Mời bạn nói tiếng Việt..."
             }
-            tvHudAiBody.text = "Hãy nói lệnh (vd: 'Dọn RAM', 'Mở YouTube', 'Tăng âm lượng' hoặc hỏi AI)..."
+            tvHudAiBody.text = "Nói: 'Mở nhạc...', 'Tìm kiếm...', 'Chuyển bài', 'Thoát YouTube' hoặc hỏi AI..."
         }
         updateDotState("🔴")
 
@@ -458,6 +483,33 @@ class FloatingHudService : Service() {
             voiceAssistant?.stopSpeaking()
             voiceAssistant?.stopListening()
             collapseCardAndResumeWake()
+        }
+
+        binding.btnHudYtPrev.setOnClickListener {
+            scope.launch {
+                val msg = YoutubeMediaController.previousTrack(this@FloatingHudService)
+                binding.tvHudAiBody.text = "⏮️ $msg"
+                scheduleCollapseAndResumeWakeWord(3000L)
+            }
+        }
+        binding.btnHudYtPlayPause.setOnClickListener {
+            val msg = YoutubeMediaController.togglePlayPause(this@FloatingHudService)
+            binding.tvHudAiBody.text = "⏯️ $msg"
+            scheduleCollapseAndResumeWakeWord(3000L)
+        }
+        binding.btnHudYtNext.setOnClickListener {
+            scope.launch {
+                val msg = YoutubeMediaController.nextTrack(this@FloatingHudService)
+                binding.tvHudAiBody.text = "⏭️ $msg"
+                scheduleCollapseAndResumeWakeWord(3000L)
+            }
+        }
+        binding.btnHudYtExit.setOnClickListener {
+            scope.launch {
+                val msg = YoutubeMediaController.exitYoutubeCompletely(this@FloatingHudService)
+                binding.tvHudAiBody.text = "🚪 $msg"
+                scheduleCollapseAndResumeWakeWord(2500L)
+            }
         }
 
         updateRealtimeStatsOnHud()

@@ -33,7 +33,7 @@
                     android:id="@+id/tvAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân Eco v7.5"
+                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân AI v7.8"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -347,8 +347,41 @@
                             android:layout_width="wrap_content"
                             android:layout_height="36dp"
                             android:layout_marginStart="6dp"
-                            android:text="🎬 Mở nhạc Lofi trên YouTube"
+                            android:text="🎬 Phát nhạc Lofi YouTube"
                             android:textColor="@color/text_primary"
+                            android:textSize="12sp"
+                            app:strokeColor="@color/divider_color" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chipCmdYtNext"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:text="⏭️ Chuyển bài"
+                            android:textColor="@color/accent_green"
+                            android:textSize="12sp"
+                            app:strokeColor="@color/divider_color" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chipCmdYtSearch"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:text="🔍 Tìm trên YouTube"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp"
+                            app:strokeColor="@color/divider_color" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chipCmdYtExit"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:text="🚪 Thoát YouTube"
+                            android:textColor="@color/accent_amber"
                             android:textSize="12sp"
                             app:strokeColor="@color/divider_color" />
 

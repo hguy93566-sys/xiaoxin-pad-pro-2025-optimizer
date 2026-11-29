@@ -586,10 +586,48 @@ class VietnameseVoiceAssistant(
             }
         }
 
-        // 7e. Run Trained Amazon Alexa MASSIVE (16,521 vi-VN Utterances) Voice Intent Classifier!
+        // 7e. Full Hands-Free YouTube & Media Control (Next, Prev, Pause, Resume, Seek, Search, Auto-Play, Exit)
+        handleYoutubeAndMediaCommands(rawInput, norm)?.let { ytReply ->
+            return ytReply
+        }
+
+        // 7f. Search on Google (check BEFORE generic YouTube search fallback)
+        val ggPrefixes = listOf("tim google ", "tim kiem google ", "tra google ", "google ")
+        for (prefix in ggPrefixes) {
+            if (norm.startsWith(prefix)) {
+                val query = extractRemainingQuery(rawInput, prefix.trim().split(' ').size)
+                if (query.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")
+                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                        context.startActivity(intent)
+                    }
+                    return "Đang tra cứu Google về $query!"
+                }
+            }
+        }
+
+        // 7g. Generic "Tìm kiếm [nội dung]" -> Search directly inside YouTube app!
+        for (genericSearch in listOf("tim kiem ", "kiem video ", "tim video ", "tim bai hat ", "tim bai ", "tim phim ", "tim kenh ")) {
+            if (norm.startsWith(genericSearch)) {
+                val query = extractRemainingQuery(rawInput, genericSearch.trim().split(' ').size, stripTrailingYoutube = true)
+                if (query.isNotEmpty()) {
+                    return YoutubeMediaController.searchOnYoutube(context, query)
+                }
+            }
+        }
+
+        // 8. Run Trained Amazon Alexa MASSIVE (16,521 vi-VN Utterances) Voice Intent Classifier!
         val nlu = VoiceIntentClassifier.classify(context, rawInput)
         if (nlu != null && nlu.probability >= 0.58) {
             when (nlu.intent) {
+                "play_music", "play_radio" -> {
+                    if (norm.split(' ').size >= 2) {
+                        return YoutubeMediaController.playQueryImmediately(context, rawInput)
+                    }
+                }
                 "audio_volume_up" -> {
                     val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                     val next = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + (max * 0.25).roundToInt().coerceAtLeast(1)).coerceAtMost(max)
@@ -634,44 +672,8 @@ class VietnameseVoiceAssistant(
                 }
                 "general_greet" -> {
                     if (norm.split(' ').size <= 5) {
-                        return "Xin chào! Tiểu Tân luôn sẵn sàng ở góc màn hình. Bạn cần mình dọn RAM, đặt báo thức, mở nhạc hay giải đáp điều gì nào?"
+                        return "Xin chào! Tiểu Tân luôn sẵn sàng ở góc màn hình. Bạn cần mình mở nhạc YouTube, chuyển bài, dọn RAM hay giải đáp điều gì nào?"
                     }
-                }
-            }
-        }
-
-        // 8. Search on YouTube / Play music
-        val ytPrefixes = listOf("tim youtube ", "tim tren youtube ", "mo nhac ", "nghe nhac ", "phat nhac ")
-        for (prefix in ytPrefixes) {
-            if (norm.startsWith(prefix)) {
-                val query = rawInput.substring(prefix.length).trim()
-                if (query.isNotEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        val intent = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
-                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                        context.startActivity(intent)
-                    }
-                    return "Đang mở YouTube tìm kiếm $query!"
-                }
-            }
-        }
-
-        // 9. Search on Google
-        val ggPrefixes = listOf("tim google ", "tim kiem google ", "tra google ")
-        for (prefix in ggPrefixes) {
-            if (norm.startsWith(prefix)) {
-                val query = rawInput.substring(prefix.length).trim()
-                if (query.isNotEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        val intent = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")
-                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                        context.startActivity(intent)
-                    }
-                    return "Đang tra cứu Google về $query!"
                 }
             }
         }
@@ -708,6 +710,260 @@ class VietnameseVoiceAssistant(
         }
 
         return askConversationalAiWithOfflineFallback(rawInput)
+    }
+
+    private suspend fun handleYoutubeAndMediaCommands(rawInput: String, norm: String): String? {
+        // 1. Exit / Close YouTube & Stop Audio Completely
+        if (norm in setOf("thoat", "thoat ra", "ra ngoai", "dong lai") ||
+            norm.contains("thoat youtube") ||
+            norm.contains("dong youtube") ||
+            norm.contains("tat youtube") ||
+            norm.contains("thoat nhac") ||
+            norm.contains("tat nhac") ||
+            norm.contains("dong video") ||
+            norm.contains("thoat video") ||
+            norm.contains("thoat ung dung") ||
+            norm.contains("dong ung dung") ||
+            norm.contains("ve man hinh chinh") ||
+            norm.contains("ra man hinh chinh")
+        ) {
+            return YoutubeMediaController.exitYoutubeCompletely(context)
+        }
+
+        // 2. Next Track / Next Video ("chuyển bài", "qua bài", "bài tiếp theo")
+        if (norm.contains("chuyen bai") ||
+            norm.contains("qua bai") ||
+            norm.contains("bai tiep theo") ||
+            norm.contains("bai ke tiep") ||
+            norm.contains("bai sau") ||
+            norm.contains("video tiep theo") ||
+            norm.contains("video ke tiep") ||
+            norm.contains("chuyen video") ||
+            norm.contains("qua video") ||
+            norm.contains("sang bai moi") ||
+            norm.contains("doi bai") ||
+            norm.contains("next bai") ||
+            norm.contains("ket qua tiep theo") ||
+            norm.contains("phat bai khac") ||
+            norm.contains("mo bai khac")
+        ) {
+            return YoutubeMediaController.nextTrack(context)
+        }
+
+        // 3. Restart from 0:00 vs Previous Track / Video
+        if (norm.contains("phat lai tu dau") ||
+            norm.contains("nghe lai tu dau") ||
+            norm.contains("mo lai tu dau") ||
+            norm.contains("tua ve dau")
+        ) {
+            return YoutubeMediaController.previousTrack(context, restartCurrentOnly = true)
+        }
+        if (norm.contains("bai truoc") ||
+            norm.contains("quay lai bai truoc") ||
+            norm.contains("lui bai") ||
+            norm.contains("video truoc") ||
+            norm.contains("quay lai video truoc") ||
+            norm.contains("bai vua nay") ||
+            norm.contains("bai cu")
+        ) {
+            return YoutubeMediaController.previousTrack(context, restartCurrentOnly = false)
+        }
+
+        // 4. Pause / Stop Playback
+        if (norm in setOf("tam dung", "dung lai", "dung", "pause", "ngung") ||
+            norm.contains("tam dung") ||
+            norm.contains("dung nhac") ||
+            norm.contains("dung video") ||
+            norm.contains("dung phat") ||
+            norm.contains("ngung phat")
+        ) {
+            return YoutubeMediaController.pausePlayback(context)
+        }
+
+        // 5. Resume / Continue Playback
+        if (norm in setOf("phat tiep", "tiep tuc", "mo tiep", "bat tiep", "choi tiep", "nghe tiep", "play") ||
+            norm.contains("tiep tuc phat") ||
+            norm.contains("phat tiep video") ||
+            norm.contains("phat tiep nhac")
+        ) {
+            return YoutubeMediaController.resumePlayback(context)
+        }
+
+        // 6. Fast-Forward & Rewind ("tua nhanh 30 giây", "tua lại 10 giây")
+        if (norm.startsWith("tua nhanh") ||
+            norm.startsWith("tua toi") ||
+            norm.startsWith("tua di") ||
+            norm.startsWith("tua qua") ||
+            norm.contains("bo qua doan nay")
+        ) {
+            val secs = VoiceIntentClassifier.parseSpokenTimerSeconds(rawInput) ?: 20
+            return YoutubeMediaController.seekForward(context, secs)
+        }
+        if (norm.startsWith("tua lai") ||
+            norm.startsWith("tua lui") ||
+            norm.startsWith("lui lai ")
+        ) {
+            val secs = VoiceIntentClassifier.parseSpokenTimerSeconds(rawInput) ?: 10
+            return YoutubeMediaController.seekBackward(context, secs)
+        }
+
+        // 7. Fullscreen & Back Navigation
+        if (norm.contains("toan man hinh") ||
+            norm.contains("full man hinh") ||
+            norm.contains("phong to video") ||
+            norm.contains("phong to man hinh")
+        ) {
+            return YoutubeMediaController.toggleFullscreen(context)
+        }
+        if (norm in setOf("quay lai", "tro lai", "quay ve") ||
+            norm.contains("quay lai danh sach") ||
+            norm.contains("tro lai danh sach")
+        ) {
+            return YoutubeMediaController.navigateBack(context)
+        }
+
+        // 8. Select Numbered Result from YouTube Search ("mở bài đầu tiên", "phát video số 2")
+        parseSpokenResultIndex(norm)?.let { idx ->
+            return YoutubeMediaController.playResultByNumber(context, idx)
+        }
+
+        val preferMusic = norm.contains("youtube music")
+
+        // 9. Open YouTube / YouTube Music Home directly when no query is attached
+        if (norm in setOf("mo youtube", "bat youtube", "vao youtube", "trang chu youtube", "ve trang chu youtube")) {
+            return YoutubeMediaController.openYoutubeHome(context, preferMusic = false)
+        }
+        if (norm in setOf("mo youtube music", "bat youtube music", "vao youtube music")) {
+            return YoutubeMediaController.openYoutubeHome(context, preferMusic = true)
+        }
+
+        // 10. Explicit YouTube Search ("tìm kiếm ... trên youtube", "tìm youtube ...")
+        val ytSearchPrefixes = listOf(
+            "tim kiem tren youtube ",
+            "tim tren youtube ",
+            "tra tren youtube ",
+            "kiem tren youtube ",
+            "tim kiem youtube ",
+            "tim youtube ",
+            "tra youtube ",
+            "kiem youtube ",
+            "youtube tim kiem ",
+            "youtube tim "
+        )
+        for (prefix in ytSearchPrefixes) {
+            if (norm.startsWith(prefix)) {
+                val query = extractRemainingQuery(
+                    rawInput,
+                    prefix.trim().split(' ').size,
+                    stripTrailingYoutube = true
+                )
+                if (query.isNotEmpty()) {
+                    return YoutubeMediaController.searchOnYoutube(context, query, preferMusic)
+                }
+            }
+        }
+        if ((norm.endsWith(" tren youtube") || norm.endsWith(" o youtube")) &&
+            (norm.startsWith("tim kiem ") || norm.startsWith("tim ") || norm.startsWith("tra ") || norm.startsWith("kiem "))
+        ) {
+            val dropLead = when {
+                norm.startsWith("tim kiem ") -> 2
+                else -> 1
+            }
+            val query = extractRemainingQuery(rawInput, dropLead, stripTrailingYoutube = true)
+            if (query.isNotEmpty()) {
+                return YoutubeMediaController.searchOnYoutube(context, query, preferMusic)
+            }
+        }
+
+        // 11. Auto-Play Song / Video directly on YouTube ("mở nhạc ...", "phát bài ...", "mở youtube ...")
+        val ytPlayPrefixes = listOf(
+            "mo bai hat ",
+            "phat bai hat ",
+            "nghe bai hat ",
+            "bat bai hat ",
+            "phat tren youtube ",
+            "mo tren youtube ",
+            "nghe tren youtube ",
+            "xem tren youtube ",
+            "mo youtube music ",
+            "phat youtube music ",
+            "mo nhac ",
+            "phat nhac ",
+            "nghe nhac ",
+            "bat nhac ",
+            "mo bai ",
+            "phat bai ",
+            "nghe bai ",
+            "bat bai ",
+            "hat bai ",
+            "mo video ",
+            "phat video ",
+            "xem video ",
+            "chieu video ",
+            "mo youtube ",
+            "bat youtube ",
+            "phat youtube "
+        )
+        for (prefix in ytPlayPrefixes) {
+            if (norm.startsWith(prefix)) {
+                val query = extractRemainingQuery(
+                    rawInput,
+                    prefix.trim().split(' ').size,
+                    stripTrailingYoutube = true
+                )
+                if (query.isNotEmpty()) {
+                    return YoutubeMediaController.playQueryImmediately(context, query, preferMusic)
+                }
+            }
+        }
+
+        return null
+    }
+
+    private fun extractRemainingQuery(
+        rawInput: String,
+        dropLeadingWords: Int,
+        stripTrailingYoutube: Boolean = false
+    ): String {
+        val rawTokens = rawInput.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (rawTokens.size <= dropLeadingWords) return ""
+        var sub = rawTokens.drop(dropLeadingWords)
+
+        if (stripTrailingYoutube && sub.size >= 2) {
+            val tail2 = normalizeVi(sub.takeLast(2).joinToString(" "))
+            val tail3 = if (sub.size >= 3) normalizeVi(sub.takeLast(3).joinToString(" ")) else ""
+            sub = when {
+                tail3 == "tren youtube music" || tail3 == "o youtube music" -> sub.dropLast(3)
+                tail2 == "tren youtube" || tail2 == "o youtube" || tail2 == "youtube music" -> sub.dropLast(2)
+                normalizeVi(sub.last()) == "youtube" && sub.size >= 2 -> sub.dropLast(1)
+                else -> sub
+            }
+        }
+        return sub.joinToString(" ").trim()
+    }
+
+    private fun parseSpokenResultIndex(norm: String): Int? {
+        val hasTargetNoun = norm.contains("bai ") || norm.contains("video ") ||
+            norm.contains("ket qua ") || norm.contains("cai ")
+        val hasActionVerb = norm.startsWith("mo ") || norm.startsWith("phat ") ||
+            norm.startsWith("chon ") || norm.startsWith("bat ") || norm.startsWith("xem ")
+        if (!hasTargetNoun || !hasActionVerb) return null
+
+        if (norm.contains("dau tien") || norm.contains("thu nhat") || norm.endsWith(" so 1") || norm.endsWith(" so mot")) {
+            return 1
+        }
+        val wordMap = mapOf(
+            "so hai" to 2, "thu hai" to 2,
+            "so ba" to 3, "thu ba" to 3,
+            "so bon" to 4, "thu tu" to 4,
+            "so nam" to 5, "thu nam" to 5,
+            "so sau" to 6, "thu sau" to 6
+        )
+        for ((k, v) in wordMap) {
+            if (norm.contains(k)) return v
+        }
+        val digitMatch = Regex("""(?:so|thu)\s+(\d{1,2})\b""").find(norm)
+        return digitMatch?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..15 }
     }
 
     private suspend fun tryLaunchAppByFuzzyName(targetNorm: String): String? =

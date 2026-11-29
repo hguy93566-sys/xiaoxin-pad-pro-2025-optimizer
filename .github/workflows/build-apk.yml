@@ -51,26 +51,27 @@ jobs:
           KEY_PASSWORD: xiaoxin2025
         run: |
           gradle assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v1.0.0.apk
+          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v2.0.0-NoShizuku.apk
 
       - name: Upload APK to Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: XiaoxinPadPro2025-Optimizer-APK
-          path: XiaoxinPadPro2025-Optimizer-v1.0.0.apk
+          name: XiaoxinPadPro2025-Optimizer-v2-NoShizuku-APK
+          path: XiaoxinPadPro2025-Optimizer-v2.0.0-NoShizuku.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "Xiaoxin Pad Pro 12.7 (2025) Optimizer v1.0.0"
+          tag_name: v2.0.0
+          name: "Xiaoxin Pad Pro 12.7 (2025) Optimizer v2.0.0 — Không Cần Shizuku!"
           body: |
-            ### Ứng dụng Tối ưu & Xóa Bloatware ZUI 16 cho Lenovo Xiaoxin Pad Pro 12.7 (2025)
-            - **Không cần Root, không cần máy tính** — Hoạt động trực tiếp trên máy tính bảng thông qua **Shizuku (Wireless Debugging)**.
-            - **Gỡ Bloatware nội địa TQ an toàn (User 0)**: Xóa LeStore, ZUI Browser, Trợ lý ảo tiếng Trung, Game Center TQ, Baidu, iQiyi, Weibo, Douyin, Log/Telemetry...
-            - **Bảo vệ tuyệt đối**: Giữ nguyên **Cập nhật OTA (`com.zui.ota`)**, **Google Play Services**, **Bút cảm ứng Lenovo Pencil**, **PC Mode & Chia đôi màn hình**, và kiểm tra an toàn bàn phím trước khi gỡ Sogou/Baidu IME.
-            - **Tối ưu hệ thống**: Tốc độ chuyển cảnh `0.5x`, ép màn hình `144Hz`/`120Hz`, chống trễ thông báo cho Google Services trên ROM nội địa, biên dịch ART `speed-profile` cho Dimensity 8300 và dọn Cache.
-            - Có nút **Khôi phục (Restore)** lại bất kỳ ứng dụng nào đã gỡ chỉ với 1 chạm.
-          files: XiaoxinPadPro2025-Optimizer-v1.0.0.apk
+            ### Mới trong bản v2.0.0: Tích hợp sẵn Wireless ADB Trực Tiếp (KHÔNG CẦN CÀI SHIZUKU!)
+            - **Chỉ cài duy nhất 1 file APK này** — Tích hợp sẵn giao thức TLSv1.3 Wireless ADB (`libadb-android` + `Conscrypt`) trực tiếp bên trong ứng dụng, bỏ hoàn toàn sự phụ thuộc vào app Shizuku trung gian!
+            - **2 chế độ ghép nối thông minh ngay trên máy tính bảng**:
+              1. **Nhập mã 6 số trực tiếp trên Thanh Thông Báo** (tự động dò cổng mDNS khi mở *Gỡ lỗi không dây*).
+              2. **Nhập Cổng & Mã 6 số trực tiếp khi Chia Đôi Màn Hình 12.7"** (dự phòng 100% kể cả khi ZUI chặn thông báo/mDNS).
+            - **Gỡ Bloatware nội địa TQ an toàn (User 0)**: Xóa LeStore, ZUI Browser, Trợ lý ảo tiếng Trung, Game Center TQ, Baidu, iQiyi, Weibo, Douyin, Log/Telemetry... giữ nguyên **OTA**, **Google Play**, **Lenovo Pencil**, **PC Mode**.
+            - **Tối ưu 1-Click**: Chuyển cảnh `0.5x`, ép màn hình `144Hz`/`120Hz`, giữ thông báo Google Services không trễ, biên dịch ART `speed-profile` cho Dimensity 8300 và dọn Cache.
+          files: XiaoxinPadPro2025-Optimizer-v2.0.0-NoShizuku.apk
           draft: false
           prerelease: false

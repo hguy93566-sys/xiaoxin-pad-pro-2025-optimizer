@@ -1,18 +1,23 @@
 package vn.xiaoxin.optimizer
 
+import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -22,11 +27,15 @@ import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import vn.xiaoxin.optimizer.adb.AdbPairingService
+import vn.xiaoxin.optimizer.adb.WirelessAdbShellEngine
 import vn.xiaoxin.optimizer.data.AppInstallState
 import vn.xiaoxin.optimizer.data.AppItemUi
 import vn.xiaoxin.optimizer.data.SafetyLevel
 import vn.xiaoxin.optimizer.data.ZuiBloatwareCatalog
 import vn.xiaoxin.optimizer.databinding.ActivityMainBinding
+import vn.xiaoxin.optimizer.databinding.DialogWirelessAdbBinding
+import vn.xiaoxin.optimizer.shizuku.ShellResult
 import vn.xiaoxin.optimizer.shizuku.ShizukuShellManager
 import vn.xiaoxin.optimizer.ui.BloatAppAdapter
 import java.text.SimpleDateFormat
@@ -42,14 +51,46 @@ class MainActivity : AppCompatActivity() {
     private val allScannedItems = mutableListOf<AppItemUi>()
     private val selectedPackages = mutableSetOf<String>()
 
+    private var activeWirelessDialog: AlertDialog? = null
+
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        startNotificationPairingAndOpenSettings()
+    }
+
+    private val adbStatusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val msg = intent?.getStringExtra(AdbPairingService.EXTRA_MESSAGE)
+            if (!msg.isNullOrBlank()) {
+                appendLog("[Wireless ADB] $msg")
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            }
+            refreshConnectionBanner()
+            if (WirelessAdbShellEngine.isConnected(this@MainActivity)) {
+                activeWirelessDialog?.dismiss()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        binding.tvLogs.text =
+            "Sẵn sàng (v2.0 — Không cần cài Shizuku). Bấm 'Ghép nối ADB' nếu dùng lần đầu hoặc 'Tự động kết nối'.\n"
+
+        ContextCompat.registerReceiver(
+            this,
+            adbStatusReceiver,
+            IntentFilter(AdbPairingService.ACTION_ADB_STATUS_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
         shizukuManager = ShizukuShellManager {
             runOnUiThread {
-                refreshShizukuBanner()
+                refreshConnectionBanner()
                 if (shizukuManager.hasPermission() && !shizukuManager.isServiceConnected()) {
                     shizukuManager.bindServiceIfPossible()
                 }
@@ -63,13 +104,24 @@ class MainActivity : AppCompatActivity() {
         setupLogTab()
 
         refreshDeviceInfo()
-        refreshShizukuBanner()
+        refreshConnectionBanner()
         reloadPackages()
+
+        // Auto-reconnect built-in Wireless ADB if previously paired
+        if (WirelessAdbShellEngine.hasPairedBefore(this) && !WirelessAdbShellEngine.isConnected(this)) {
+            lifecycleScope.launch {
+                val (ok, msg) = WirelessAdbShellEngine.tryAutoConnect(this@MainActivity)
+                if (ok) {
+                    appendLog("[Tự động kết nối] $msg")
+                }
+                refreshConnectionBanner()
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        refreshShizukuBanner()
+        refreshConnectionBanner()
         if (shizukuManager.hasPermission() && !shizukuManager.isServiceConnected()) {
             shizukuManager.bindServiceIfPossible()
         }
@@ -77,6 +129,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        try {
+            unregisterReceiver(adbStatusReceiver)
+        } catch (_: Throwable) {
+        }
         shizukuManager.unregisterListeners()
     }
 
@@ -87,36 +143,56 @@ class MainActivity : AppCompatActivity() {
         binding.tvDeviceInfo.text = "$model • $androidVer • Build: $displayBuild"
     }
 
-    private fun refreshShizukuBanner() {
-        val statusText = shizukuManager.getPrivilegeLabel()
-        binding.tvShizukuStatus.text = "Shizuku: $statusText"
+    private fun refreshConnectionBanner() {
+        val localAdbConnected = WirelessAdbShellEngine.isConnected(this)
+        val shizukuReady = shizukuManager.isServiceConnected() || shizukuManager.hasPermission()
 
-        val colorRes = when {
-            shizukuManager.isServiceConnected() -> R.color.accent_green
-            shizukuManager.hasPermission() -> R.color.accent_blue
-            shizukuManager.isBinderAlive() -> R.color.accent_amber
-            else -> R.color.accent_red
-        }
-        binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, colorRes))
-
-        binding.btnConnectShizuku.text = when {
-            !shizukuManager.isBinderAlive() -> "Hướng dẫn bật Shizuku"
-            !shizukuManager.hasPermission() -> "Cấp quyền Shizuku"
-            !shizukuManager.isServiceConnected() -> "Kết nối Dịch vụ"
-            else -> "Đã sẵn sàng"
+        when {
+            localAdbConnected -> {
+                binding.tvShizukuStatus.text =
+                    "Trạng thái: ✅ Đã kết nối Wireless ADB Trực Tiếp (Không cần Shizuku)"
+                binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
+                binding.btnConnectShizuku.text = "Đã kết nối"
+            }
+            shizukuReady -> {
+                binding.tvShizukuStatus.text =
+                    "Trạng thái: ✅ Đang dùng quyền dự phòng (${shizukuManager.getPrivilegeLabel()})"
+                binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
+                binding.btnConnectShizuku.text = "Đã sẵn sàng"
+            }
+            WirelessAdbShellEngine.hasPairedBefore(this) -> {
+                binding.tvShizukuStatus.text =
+                    "Wireless ADB: Đã từng ghép nối — Bấm 'Tự động kết nối' (nhớ bật Gỡ lỗi không dây)"
+                binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_blue))
+                binding.btnConnectShizuku.text = "Tự động kết nối"
+            }
+            else -> {
+                binding.tvShizukuStatus.text =
+                    "Wireless ADB (Không cần Shizuku): Chưa ghép nối — Bấm 'Ghép nối ADB' bên phải"
+                binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
+                binding.btnConnectShizuku.text = "Tự động kết nối"
+            }
         }
     }
 
     private fun setupHeaderAndTabs() {
         binding.btnOpenShizuku.setOnClickListener {
-            openOrDownloadShizuku()
+            showWirelessAdbDialog()
         }
 
         binding.btnConnectShizuku.setOnClickListener {
-            if (!shizukuManager.isBinderAlive()) {
-                showShizukuGuideDialog()
-            } else {
-                shizukuManager.requestPermissionOrBind()
+            binding.progressBar.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                val (ok, msg) = WirelessAdbShellEngine.tryAutoConnect(this@MainActivity)
+                binding.progressBar.visibility = View.GONE
+                appendLog("[Kết nối Wireless ADB] $msg")
+                refreshConnectionBanner()
+                if (ok) {
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    showWirelessAdbDialog()
+                }
             }
         }
 
@@ -133,47 +209,140 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun openOrDownloadShizuku() {
-        val shizukuPkg = "moe.shizuku.privileged.api"
-        val launchIntent = packageManager.getLaunchIntentForPackage(shizukuPkg)
-        if (launchIntent != null) {
-            startActivity(launchIntent)
-        } else {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Chưa cài đặt Shizuku")
-                .setMessage(
-                    "Máy tính bảng của bạn chưa cài ứng dụng Shizuku.\n\n" +
-                        "Cách dùng không cần Root & không cần máy tính:\n" +
-                        "1. Tải và cài Shizuku (từ GitHub chính thức hoặc Google Play).\n" +
-                        "2. Vào Cài đặt máy > Giới thiệu > chạm 7 lần vào Phiên bản ZUI để bật Tùy chọn nhà phát triển.\n" +
-                        "3. Bật 'Gỡ lỗi không dây' (Wireless Debugging), ghép nối mã 6 số trong Shizuku và bấm Start."
+    private fun showWirelessAdbDialog() {
+        val dialogBinding = DialogWirelessAdbBinding.inflate(layoutInflater)
+        val savedPort = WirelessAdbShellEngine.getLastConnectPort(this)
+        if (savedPort > 0) {
+            dialogBinding.etConnectPort.setText(savedPort.toString())
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogBinding.root)
+            .setNegativeButton("Đóng", null)
+            .create()
+
+        activeWirelessDialog = dialog
+
+        dialogBinding.btnStartNotifPairing.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                startNotificationPairingAndOpenSettings()
+            }
+        }
+
+        dialogBinding.btnManualPair.setOnClickListener {
+            val portStr = dialogBinding.etPairingPort.text?.toString()?.trim() ?: ""
+            val codeStr = dialogBinding.etPairingCode.text?.toString()?.trim() ?: ""
+            val connectPort = dialogBinding.etConnectPort.text?.toString()?.trim()?.toIntOrNull() ?: -1
+            val port = portStr.toIntOrNull() ?: -1
+
+            if (port !in 1..65535 || codeStr.length != 6) {
+                Toast.makeText(
+                    this,
+                    "Hãy nhập đúng Cổng ghép nối (vd: 39421) và Mã 6 chữ số!",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+
+            binding.progressBar.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                val (ok, msg) = WirelessAdbShellEngine.pairAndConnect(
+                    context = this@MainActivity,
+                    pairingPort = port,
+                    pairingCode = codeStr,
+                    optionalConnectPort = connectPort
                 )
-                .setPositiveButton("Tải Shizuku chính thức") { _, _ ->
-                    startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://shizuku.rikka.app/download/")
-                        )
-                    )
+                binding.progressBar.visibility = View.GONE
+                appendLog("[Ghép nối trực tiếp] $msg")
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                refreshConnectionBanner()
+                if (ok && WirelessAdbShellEngine.isConnected(this@MainActivity)) {
+                    dialog.dismiss()
                 }
-                .setNegativeButton("Đóng", null)
-                .show()
+            }
+        }
+
+        dialogBinding.btnManualConnectPort.setOnClickListener {
+            val connectPort = dialogBinding.etConnectPort.text?.toString()?.trim()?.toIntOrNull() ?: -1
+            if (connectPort !in 1..65535) {
+                Toast.makeText(this, "Hãy nhập cổng kết nối hợp lệ (vd: 41523)!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            binding.progressBar.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                val (ok, msg) = WirelessAdbShellEngine.connectWithPort(this@MainActivity, connectPort)
+                binding.progressBar.visibility = View.GONE
+                appendLog("[Kết nối Cổng $connectPort] $msg")
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                refreshConnectionBanner()
+                if (ok) {
+                    dialog.dismiss()
+                }
+            }
+        }
+
+        dialog.show()
+    }
+
+    private fun startNotificationPairingAndOpenSettings() {
+        val svcIntent = Intent(this, AdbPairingService::class.java).apply {
+            action = AdbPairingService.ACTION_START
+        }
+        ContextCompat.startForegroundService(this, svcIntent)
+
+        Toast.makeText(
+            this,
+            "Đã ghim thông báo chờ mã! Hãy bật 'Gỡ lỗi không dây' -> 'Ghép nối bằng mã ghép nối'.",
+            Toast.LENGTH_LONG
+        ).show()
+
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        } catch (_: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (_: Throwable) {
+            }
         }
     }
 
-    private fun showShizukuGuideDialog() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Cách kích hoạt Shizuku trên Xiaoxin Pad Pro 2025")
-            .setMessage(
-                "Shizuku hiện chưa chạy. Để xóa app hệ thống không cần Root ngay trên máy tính bảng:\n\n" +
-                    "1. Mở ứng dụng Shizuku (nếu chưa cài hãy bấm 'Mở Shizuku' để tải).\n" +
-                    "2. Vào Cài đặt ZUI > Cài đặt chung > Tùy chọn nhà phát triển > Bật 'Gỡ lỗi USB' & 'Gỡ lỗi không dây' (Wireless Debugging).\n" +
-                    "3. Trong Shizuku chọn 'Pairing' (Ghép nối) > Nhập mã ghép nối 6 chữ số trên thanh thông báo > Bấm 'Start'.\n" +
-                    "4. Quay lại ứng dụng này và bấm 'Cấp quyền Shizuku' -> Chọn 'Allow all the time'."
-            )
-            .setPositiveButton("Mở Shizuku") { _, _ -> openOrDownloadShizuku() }
-            .setNegativeButton("Đã hiểu", null)
-            .show()
+    private suspend fun executeShell(command: String): ShellResult {
+        // 1. Primary: Built-in Wireless ADB (Zero Shizuku required!)
+        if (WirelessAdbShellEngine.isConnected(this)) {
+            return WirelessAdbShellEngine.runShell(this, command)
+        }
+        // Try auto-reconnect if previously paired
+        if (WirelessAdbShellEngine.hasPairedBefore(this)) {
+            val (reconnected, _) = WirelessAdbShellEngine.tryAutoConnect(this)
+            if (reconnected) {
+                withContext(Dispatchers.Main) { refreshConnectionBanner() }
+                return WirelessAdbShellEngine.runShell(this, command)
+            }
+        }
+        // 2. Secondary fallback: Shizuku if user happens to have it running
+        if (shizukuManager.isBinderAlive() && shizukuManager.hasPermission()) {
+            return shizukuManager.runShell(command)
+        }
+        return WirelessAdbShellEngine.runShell(this, command)
+    }
+
+    private fun ensureShellReady(): Boolean {
+        if (WirelessAdbShellEngine.isConnected(this)) return true
+        if (shizukuManager.isBinderAlive() && shizukuManager.hasPermission()) return true
+
+        showWirelessAdbDialog()
+        Toast.makeText(
+            this,
+            "Hãy kết nối Wireless ADB trực tiếp trước khi chạy lệnh!",
+            Toast.LENGTH_SHORT
+        ).show()
+        return false
     }
 
     // ==================== TAB 1: DEBLOATER ====================
@@ -265,12 +434,10 @@ class MainActivity : AppCompatActivity() {
                 val pkgMap = pkgInfos.associateBy { it.packageName }
                 val result = mutableListOf<AppItemUi>()
 
-                // 1. Add all curated ZUI 16 entries (both present & already removed on ROM)
                 for (entry in ZuiBloatwareCatalog.CURATED_LIST) {
                     val info = pkgMap[entry.packageName]
-                    val appInfo = info?.applicationInfo
+                    val appInfo = info?.applicationInfo ?: continue
                     val state = when {
-                        appInfo == null -> continue // Not part of this tablet's firmware at all
                         (appInfo.flags and ApplicationInfo.FLAG_INSTALLED) == 0 -> AppInstallState.UNINSTALLED
                         !appInfo.enabled -> AppInstallState.DISABLED
                         else -> AppInstallState.ACTIVE
@@ -288,7 +455,6 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
-                // 2. Add remaining non-protected packages on the tablet for Advanced Scan
                 for (info in pkgInfos) {
                     val pkg = info.packageName
                     if (pkg in ZuiBloatwareCatalog.CURATED_BY_PKG) continue
@@ -388,7 +554,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Bạn chưa chọn ứng dụng nào để gỡ!", Toast.LENGTH_SHORT).show()
             return
         }
-        if (!ensureShizukuReady()) return
+        if (!ensureShellReady()) return
 
         val targets = allScannedItems.filter { it.packageName in selectedPackages }
         val removingKeyboard = targets.any { it.isKeyboard }
@@ -410,7 +576,7 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Xác nhận gỡ ${targets.size} ứng dụng (User 0)")
             .setMessage(
-                "Các ứng dụng sau sẽ được gỡ khỏi người dùng hiện tại (an toàn cho OTA và có thể Khôi phục bất kỳ lúc nào):\n\n" +
+                "Các ứng dụng sau sẽ được gỡ trực tiếp qua Wireless ADB nội bộ (không cần Shizuku, an toàn cho OTA và có thể Khôi phục bất kỳ lúc nào):\n\n" +
                     "$previewNames$moreSuffix"
             )
             .setPositiveButton("Gỡ ngay") { _, _ ->
@@ -433,14 +599,13 @@ class MainActivity : AppCompatActivity() {
                     continue
                 }
 
-                val uninstallRes = shizukuManager.runShell("pm uninstall -k --user 0 ${item.packageName}")
+                val uninstallRes = executeShell("pm uninstall -k --user 0 ${item.packageName}")
                 if (uninstallRes.success && uninstallRes.output.contains("Success", ignoreCase = true)) {
                     okCount++
                     selectedPackages.remove(item.packageName)
                     appendLog("[OK - Đã gỡ] ${item.displayName} (${item.packageName})")
                 } else {
-                    // Fallback: disable-user if ZUI locks package uninstall
-                    val disableRes = shizukuManager.runShell("pm disable-user --user 0 ${item.packageName}")
+                    val disableRes = executeShell("pm disable-user --user 0 ${item.packageName}")
                     if (disableRes.success) {
                         okCount++
                         selectedPackages.remove(item.packageName)
@@ -469,7 +634,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Hãy tích chọn các ứng dụng cần khôi phục trước!", Toast.LENGTH_SHORT).show()
             return
         }
-        if (!ensureShizukuReady()) return
+        if (!ensureShellReady()) return
 
         val targets = allScannedItems.filter { it.packageName in selectedPackages }
         MaterialAlertDialogBuilder(this)
@@ -481,8 +646,8 @@ class MainActivity : AppCompatActivity() {
                     appendLog("=== KHÔI PHỤC ${targets.size} ỨNG DỤNG ===")
                     var restored = 0
                     for (item in targets) {
-                        val r1 = shizukuManager.runShell("cmd package install-existing ${item.packageName}")
-                        val r2 = shizukuManager.runShell("pm enable ${item.packageName}")
+                        val r1 = executeShell("cmd package install-existing ${item.packageName}")
+                        val r2 = executeShell("pm enable ${item.packageName}")
                         if (r1.success || r2.success) {
                             restored++
                             selectedPackages.remove(item.packageName)
@@ -508,22 +673,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupOptimizeTab() {
         binding.btnOneClickOptimize.setOnClickListener {
-            if (!ensureShizukuReady()) return@setOnClickListener
+            if (!ensureShellReady()) return@setOnClickListener
             runOptimizationCommands(
                 title = "Tối Ưu Toàn Diện 1-Click cho Xiaoxin Pad Pro 12.7 (2025)",
                 commands = listOf(
-                    // 1. Snappy 0.5x animations
                     "settings put global window_animation_scale 0.5",
                     "settings put global transition_animation_scale 0.5",
                     "settings put global animator_duration_scale 0.5",
-                    // 2. Disable ZUI / Android error & diagnostic telemetry
                     "settings put global send_action_app_error 0",
                     "settings put secure upload_apk_enable 0",
                     "settings put secure user_experience_enabled 0",
-                    // 3. Protect Google Play Services & Store from ZUI aggressive CN battery kill
                     "dumpsys deviceidle whitelist +com.google.android.gms",
                     "dumpsys deviceidle whitelist +com.android.vending",
-                    // 4. Trim app caches cleanly
                     "pm trim-caches 999999999999999999"
                 )
             )
@@ -540,7 +701,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnHz144.setOnClickListener {
-            if (!ensureShizukuReady()) return@setOnClickListener
+            if (!ensureShellReady()) return@setOnClickListener
             runOptimizationCommands(
                 title = "Ép tần số quét tối đa 144Hz",
                 commands = listOf(
@@ -551,7 +712,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnHz120.setOnClickListener {
-            if (!ensureShizukuReady()) return@setOnClickListener
+            if (!ensureShellReady()) return@setOnClickListener
             runOptimizationCommands(
                 title = "Cân bằng mượt 120Hz",
                 commands = listOf(
@@ -562,7 +723,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnHzAuto.setOnClickListener {
-            if (!ensureShizukuReady()) return@setOnClickListener
+            if (!ensureShellReady()) return@setOnClickListener
             runOptimizationCommands(
                 title = "Khôi phục tần số quét tự động ZUI",
                 commands = listOf(
@@ -573,7 +734,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnFixGmsNotifications.setOnClickListener {
-            if (!ensureShizukuReady()) return@setOnClickListener
+            if (!ensureShellReady()) return@setOnClickListener
             runOptimizationCommands(
                 title = "Giữ Google Services & Thông báo ổn định trên ROM nội địa",
                 commands = listOf(
@@ -586,7 +747,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnDexopt.setOnClickListener {
-            if (!ensureShizukuReady()) return@setOnClickListener
+            if (!ensureShellReady()) return@setOnClickListener
             MaterialAlertDialogBuilder(this)
                 .setTitle("Biên dịch tối ưu App (ART Speed-Profile)")
                 .setMessage(
@@ -605,7 +766,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnTrimCache.setOnClickListener {
-            if (!ensureShizukuReady()) return@setOnClickListener
+            if (!ensureShellReady()) return@setOnClickListener
             runOptimizationCommands(
                 title = "Dọn dẹp bộ nhớ đệm (Cache) toàn hệ thống",
                 commands = listOf(
@@ -616,7 +777,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setAnimationScale(scale: String, label: String) {
-        if (!ensureShizukuReady()) return
+        if (!ensureShellReady()) return
         runOptimizationCommands(
             title = "Đặt tốc độ chuyển cảnh: $label",
             commands = listOf(
@@ -633,7 +794,7 @@ class MainActivity : AppCompatActivity() {
             appendLog("=== $title ===")
             var allOk = true
             for (cmd in commands) {
-                val res = shizukuManager.runShell(cmd)
+                val res = executeShell(cmd)
                 appendLog("$ $cmd\n  -> ${res.output}")
                 if (!res.success) {
                     allOk = false
@@ -655,23 +816,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnClearLogs.setOnClickListener {
             binding.tvLogs.text = ""
         }
-    }
-
-    private fun ensureShizukuReady(): Boolean {
-        if (!shizukuManager.isBinderAlive()) {
-            showShizukuGuideDialog()
-            return false
-        }
-        if (!shizukuManager.hasPermission()) {
-            shizukuManager.requestPermissionOrBind()
-            Toast.makeText(
-                this,
-                "Hãy bấm 'Allow all the time' trên hộp thoại Shizuku vừa hiện!",
-                Toast.LENGTH_LONG
-            ).show()
-            return false
-        }
-        return true
     }
 
     private fun appendLog(line: String) {

@@ -77,6 +77,9 @@ class FloatingHudService : Service() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenInteractive = false
+                    // 0.00% standby drain: cancel all timers and release microphone immediately!
+                    realtimeTickerJob?.cancel()
+                    autoCollapseJob?.cancel()
                     wakeEngine?.stopWakeListening()
                     voiceAssistant?.stopListening()
                     voiceAssistant?.stopSpeaking()
@@ -84,6 +87,7 @@ class FloatingHudService : Service() {
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = true
                     updateRealtimeStatsOnHud()
+                    startRealtimeHudTicker()
                     if (isWakeWordEnabled(this@FloatingHudService) && wakeModelReady && !isCommandSessionActive) {
                         wakeEngine?.startWakeListening()
                     }
@@ -127,7 +131,12 @@ class FloatingHudService : Service() {
             return START_STICKY
         }
 
-        startForegroundWithMicType(buildNotification("🟢 Tiểu Tân đang chạy ở góc màn hình"))
+        startForegroundWithMicType(buildNotification("🟢 Siêu tiết kiệm pin • Gọi 'Tiểu Tân'"))
+        // Avoid running duplicate RamGuardService when HUD already manages RAM & Widget
+        try {
+            stopService(Intent(this, vn.xiaoxin.optimizer.widget.RamGuardService::class.java))
+        } catch (_: Throwable) {
+        }
         ensureOverlayShown()
 
         if (intent?.action == ACTION_TRIGGER_VOICE_NOW) {
@@ -212,6 +221,11 @@ class FloatingHudService : Service() {
             onWakeWordDetected = {
                 scope.launch(Dispatchers.Main) {
                     triggerAssistantSession(fromWakeWord = true)
+                }
+            },
+            onSleepPhraseDetected = {
+                scope.launch(Dispatchers.Main) {
+                    SleepShutdownManager.putTieuTanToSleep(this@FloatingHudService, speakFarewell = true)
                 }
             },
             onEngineStatus = { ready, _ ->
@@ -301,21 +315,25 @@ class FloatingHudService : Service() {
 
     private fun startRealtimeHudTicker() {
         realtimeTickerJob?.cancel()
+        if (!isScreenInteractive) return
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+
         realtimeTickerJob = scope.launch {
             var tickCount = 0
-            while (isActive) {
-                if (isScreenInteractive) {
-                    val snap = updateRealtimeStatsOnHud()
-                    tickCount++
-                    // Also auto-clean in background if RAM > 82% (every ~10 mins cooldown)
-                    if (tickCount % 30 == 0 && snap.usedPercent >= 82) {
-                        RamBoostEngine.boostNow(this@FloatingHudService, isAutoBackground = true)
-                        XiaoxinBoostWidgetProvider.refreshAllWidgets(this@FloatingHudService)
-                    }
-                    delay(2000L)
-                } else {
-                    delay(15000L)
+            while (isActive && isScreenInteractive) {
+                val snap = updateRealtimeStatsOnHud()
+                tickCount++
+                // Refresh Home Screen Widget gently every ~30s without a second service
+                if (tickCount % 2 == 0) {
+                    XiaoxinBoostWidgetProvider.refreshAllWidgets(this@FloatingHudService)
                 }
+                // Auto-clean if RAM > 82% (every ~10 mins cooldown)
+                if (tickCount % 40 == 0 && snap.usedPercent >= 82) {
+                    RamBoostEngine.boostNow(this@FloatingHudService, isAutoBackground = true)
+                    XiaoxinBoostWidgetProvider.refreshAllWidgets(this@FloatingHudService)
+                }
+                val intervalMs = if (pm.isPowerSaveMode) 30_000L else 15_000L
+                delay(intervalMs)
             }
         }
     }

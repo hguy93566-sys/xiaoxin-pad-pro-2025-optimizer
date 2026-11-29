@@ -43,6 +43,7 @@ import vn.xiaoxin.optimizer.data.ZuiBloatwareCatalog
 import vn.xiaoxin.optimizer.databinding.ActivityMainBinding
 import vn.xiaoxin.optimizer.databinding.DialogWirelessAdbBinding
 import vn.xiaoxin.optimizer.hud.FloatingHudService
+import vn.xiaoxin.optimizer.hud.SleepShutdownManager
 import vn.xiaoxin.optimizer.offline.OfflineKnowledgeEngine
 import vn.xiaoxin.optimizer.offline.UadDatabaseRepository
 import vn.xiaoxin.optimizer.shizuku.ShellResult
@@ -97,6 +98,10 @@ class MainActivity : AppCompatActivity() {
 
     private val adbStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == SleepShutdownManager.ACTION_TIEU_TAN_SLEEP) {
+                finishAndRemoveTask()
+                return
+            }
             val msg = intent?.getStringExtra(AdbPairingService.EXTRA_MESSAGE)
             if (!msg.isNullOrBlank()) {
                 appendLog("[Wireless ADB] $msg")
@@ -120,7 +125,10 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.registerReceiver(
             this,
             adbStatusReceiver,
-            IntentFilter(AdbPairingService.ACTION_ADB_STATUS_CHANGED),
+            IntentFilter().apply {
+                addAction(AdbPairingService.ACTION_ADB_STATUS_CHANGED)
+                addAction(SleepShutdownManager.ACTION_TIEU_TAN_SLEEP)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -184,6 +192,12 @@ class MainActivity : AppCompatActivity() {
             intent.getBooleanExtra(EXTRA_AUTO_LISTEN, false)
 
         if (shouldAutoListen) {
+            // If Tiểu Tân was put to sleep, wake it back up automatically when user taps Widget Mic!
+            if (!FloatingHudService.isHudEnabled(this) && Settings.canDrawOverlays(this)) {
+                SleepShutdownManager.wakeUpTieuTan(this)
+                binding.switchFloatingHud.isChecked = true
+                binding.switchWakeTieuTan.isChecked = true
+            }
             binding.tabLayout.getTabAt(0)?.select()
             binding.root.postDelayed({
                 requestMicAndListen()
@@ -317,6 +331,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.chipCmdRam.setOnClickListener {
             voiceAssistant.submitTextCommand("Giải phóng RAM ngay")
+        }
+        binding.chipCmdSleep.setOnClickListener {
+            SleepShutdownManager.putTieuTanToSleep(this, speakFarewell = true)
         }
         binding.chipCmdBattery.setOnClickListener {
             voiceAssistant.submitTextCommand("Pin còn bao nhiêu phần trăm")

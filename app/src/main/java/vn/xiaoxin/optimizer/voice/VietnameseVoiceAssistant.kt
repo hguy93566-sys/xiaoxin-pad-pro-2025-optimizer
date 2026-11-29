@@ -28,6 +28,7 @@ import org.json.JSONObject
 import org.vosk.Recognizer
 import org.vosk.android.SpeechService
 import vn.xiaoxin.optimizer.adb.WirelessAdbShellEngine
+import vn.xiaoxin.optimizer.hud.SleepShutdownManager
 import vn.xiaoxin.optimizer.hud.VoskModelHolder
 import vn.xiaoxin.optimizer.offline.OfflineKnowledgeEngine
 import vn.xiaoxin.optimizer.widget.RamBoostEngine
@@ -325,8 +326,10 @@ class VietnameseVoiceAssistant(
 
         scope.launch {
             val reply = processVietnameseCommandOrAi(trimmed)
-            onTurnAdded("assistant", reply)
-            speak(reply)
+            if (reply.isNotEmpty()) {
+                onTurnAdded("assistant", reply)
+                speak(reply)
+            }
         }
     }
 
@@ -406,6 +409,26 @@ class VietnameseVoiceAssistant(
 
     private suspend fun processVietnameseCommandOrAi(rawInput: String): String {
         val norm = normalizeVi(rawInput)
+
+        // 0. Complete Sleep / Shutdown Command ("Tiểu Tân đi ngủ", "Đi ngủ", "Tắt Tiểu Tân")
+        if (norm == "di ngu" ||
+            norm == "di ngu di" ||
+            norm == "nghi di" ||
+            norm == "nghi ngoi di" ||
+            norm == "tat tieu tan" ||
+            norm == "tat tro ly" ||
+            norm == "tat hoan toan" ||
+            norm == "tat chay nen" ||
+            norm.contains("tieu tan di ngu") ||
+            norm.contains("tieu tan nghi di") ||
+            norm.contains("tieu tan tat di") ||
+            norm.contains("cho tieu tan di ngu")
+        ) {
+            withContext(Dispatchers.Main) {
+                SleepShutdownManager.putTieuTanToSleep(context, speakFarewell = true)
+            }
+            return ""
+        }
 
         // 1. RAM Boost / Optimize tablet
         if (norm.contains("don ram") ||

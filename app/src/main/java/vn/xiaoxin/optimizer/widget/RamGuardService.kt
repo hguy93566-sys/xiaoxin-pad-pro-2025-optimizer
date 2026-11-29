@@ -43,11 +43,13 @@ class RamGuardService : Service() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenInteractive = false
+                    monitorJob?.cancel() // Zero CPU wakeups when screen is OFF!
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = true
                     XiaoxinBoostWidgetProvider.refreshAllWidgets(this@RamGuardService)
                     updateGuardNotification()
+                    startMonitorLoop()
                 }
             }
         }
@@ -118,26 +120,29 @@ class RamGuardService : Service() {
 
     private fun startMonitorLoop() {
         monitorJob?.cancel()
+        if (!isScreenInteractive) return
         monitorJob = scope.launch {
-            while (isActive) {
-                if (isScreenInteractive) {
-                    val snap = RamBoostEngine.readMemorySnapshot(this@RamGuardService)
-                    val threshold = RamBoostEngine.getAutoCleanThreshold(this@RamGuardService)
-                    val now = System.currentTimeMillis()
-
-                    // Auto-clean if RAM exceeds threshold (with 10-minute cooldown)
-                    if (snap.usedPercent >= threshold && (now - lastAutoCleanTimeMs) > 10 * 60 * 1000L) {
-                        lastAutoCleanTimeMs = now
-                        RamBoostEngine.boostNow(this@RamGuardService, isAutoBackground = true)
-                    }
-
-                    XiaoxinBoostWidgetProvider.refreshAllWidgets(this@RamGuardService)
-                    updateGuardNotification()
-                    delay(20_000L)
-                } else {
-                    // Sleep deeply when screen is OFF -> 0% battery drain!
-                    delay(60_000L)
+            while (isActive && isScreenInteractive) {
+                // Yield to FloatingHudService if active so we never duplicate background polling
+                if (vn.xiaoxin.optimizer.hud.FloatingHudService.isHudEnabled(this@RamGuardService) &&
+                    android.provider.Settings.canDrawOverlays(this@RamGuardService)
+                ) {
+                    stopSelf()
+                    break
                 }
+
+                val snap = RamBoostEngine.readMemorySnapshot(this@RamGuardService)
+                val threshold = RamBoostEngine.getAutoCleanThreshold(this@RamGuardService)
+                val now = System.currentTimeMillis()
+
+                if (snap.usedPercent >= threshold && (now - lastAutoCleanTimeMs) > 10 * 60 * 1000L) {
+                    lastAutoCleanTimeMs = now
+                    RamBoostEngine.boostNow(this@RamGuardService, isAutoBackground = true)
+                }
+
+                XiaoxinBoostWidgetProvider.refreshAllWidgets(this@RamGuardService)
+                updateGuardNotification()
+                delay(45_000L)
             }
         }
     }

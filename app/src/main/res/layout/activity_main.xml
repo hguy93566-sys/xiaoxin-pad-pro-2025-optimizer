@@ -33,7 +33,7 @@
                     android:id="@+id/tvAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân Voice AI Pro v7.0"
+                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân Eco v7.5"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -316,6 +316,17 @@
                             android:layout_height="36dp"
                             android:text="⚡ Dọn RAM ngay"
                             android:textColor="@color/accent_green"
+                            android:textSize="12sp"
+                            app:strokeColor="@color/divider_color" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/chipCmdSleep"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:text="😴 Tiểu Tân đi ngủ (Tắt 0% pin)"
+                            android:textColor="@color/accent_amber"
                             android:textSize="12sp"
                             app:strokeColor="@color/divider_color" />
 

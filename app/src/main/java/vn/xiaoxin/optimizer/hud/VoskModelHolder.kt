@@ -29,6 +29,15 @@ object VoskModelHolder {
 
     fun peekModel(): Model? = sharedModel
 
+    fun releaseModel() {
+        val old = sharedModel
+        sharedModel = null
+        try {
+            old?.close()
+        } catch (_: Throwable) {
+        }
+    }
+
     suspend fun getOrLoadModel(context: Context): Model? = withContext(Dispatchers.IO) {
         sharedModel?.let { return@withContext it }
         mutex.withLock {

@@ -33,7 +33,7 @@
                     android:id="@+id/tvAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Xiaoxin Pad Pro 12.7 (2025) Optimizer v2.1"
+                    android:text="Xiaoxin Pad Pro 12.7 (2025) Optimizer v3.0"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -109,12 +109,12 @@
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Xóa App Rác (ZUI 16)" />
+            android:text="Widget RAM &amp; Tối Ưu Máy" />
 
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Tối Ưu Máy &amp; Màn Hình" />
+            android:text="Xóa App Rác (ZUI)" />
 
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
@@ -122,14 +122,15 @@
             android:text="Nhật Ký Lệnh (Log)" />
     </com.google.android.material.tabs.TabLayout>
 
-    <!-- ==================== TAB 1: DEBLOATER ==================== -->
+    <!-- ==================== TAB 1:DEBLOATER (NOW SECONDARY TAB) ==================== -->
     <LinearLayout
         android:id="@+id/panelDebloat"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="10dp"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:visibility="gone">
 
         <!-- Search & Filter Bar -->
         <LinearLayout
@@ -298,20 +299,117 @@
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
-    <!-- ==================== TAB 2: SYSTEM OPTIMIZER ==================== -->
+    <!-- ==================== TAB 1: WIDGET RAM & SYSTEM OPTIMIZER ==================== -->
     <ScrollView
         android:id="@+id/panelOptimize"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="10dp"
         android:layout_weight="1"
-        android:visibility="gone">
+        android:visibility="visible">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingBottom="24dp">
+
+            <!-- Card 0: RAM Booster & Home Screen Widget -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                app:cardBackgroundColor="@color/bg_card_elevated"
+                app:cardCornerRadius="16dp"
+                app:strokeColor="@color/accent_blue"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="⚡ Giải Phóng RAM &amp; Widget Chạy Nền"
+                            android:textColor="@color/accent_blue"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvLiveRamBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Đang đo RAM..."
+                            android:textColor="@color/accent_green"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <ProgressBar
+                        android:id="@+id/pbLiveRam"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="10dp"
+                        android:layout_marginTop="10dp"
+                        android:max="100"
+                        android:progress="50"
+                        android:progressDrawable="@drawable/progress_widget_ram" />
+
+                    <TextView
+                        android:id="@+id/tvLiveRamDetail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Hoạt động trực tiếp không cần ADB hay Shizuku — Tự động đóng tiến trình rác chạy ngầm."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchBgRamGuard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:checked="true"
+                        android:text="Chạy nền cập nhật Widget liên tục &amp; Tự động dọn RAM khi đầy (&gt;80%)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnBoostRamNow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:backgroundTint="@color/accent_green"
+                            android:text="⚡ Giải Phóng RAM Ngay"
+                            android:textColor="#0B1120" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnPinWidget"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:text="📌 Ghim Widget Ra Màn Hình Chính"
+                            android:textColor="@color/accent_blue"
+                            app:strokeColor="@color/accent_blue" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
             <!-- Card 1: One-Click Full Optimization -->
             <com.google.android.material.card.MaterialCardView

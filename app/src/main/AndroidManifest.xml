@@ -11,7 +11,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
-    <!-- Needed on Android 11+ to inspect installed system & bloatware packages on ZUI 16 -->
+    <!-- Background RAM Cleaner & Boot Auto-Start permissions -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Needed on Android 11+ to inspect installed system & bloatware packages -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -35,7 +39,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Foreground service for entering 6-digit Wireless Debugging pairing code directly from Notification -->
+        <!-- Foreground service for Wireless Debugging pairing -->
         <service
             android:name=".adb.AdbPairingService"
             android:enabled="true"
@@ -45,6 +49,42 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local Wireless Debugging pairing and port discovery for system optimization" />
         </service>
+
+        <!-- Background RAM Guard & Live Widget Refresh Service -->
+        <service
+            android:name=".widget.RamGuardService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Background RAM usage monitor and home screen widget auto-optimizer" />
+        </service>
+
+        <!-- Home Screen RAM Booster Widget -->
+        <receiver
+            android:name=".widget.XiaoxinBoostWidgetProvider"
+            android:exported="true"
+            android:label="Xiaoxin Giải Phóng RAM">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="vn.xiaoxin.optimizer.action.WIDGET_BOOST_NOW" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/xiaoxin_boost_widget_info" />
+        </receiver>
+
+        <!-- Auto-start background RAM guard after reboot -->
+        <receiver
+            android:name=".widget.BootCompletedReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

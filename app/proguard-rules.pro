@@ -1,5 +1,6 @@
 -keep class vn.xiaoxin.optimizer.shizuku.** { *; }
 -keep class vn.xiaoxin.optimizer.adb.** { *; }
+-keep class vn.xiaoxin.optimizer.widget.** { *; }
 -keep class rikka.shizuku.** { *; }
 -keep class io.github.muntashirakon.adb.** { *; }
 -keep class org.conscrypt.** { *; }

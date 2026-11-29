@@ -48,8 +48,14 @@ object ZuiBloatwareCatalog {
         "com.google.android.gms",
         "com.google.android.gsf",
         "com.zui.launcher",
+        "com.zui.desktoplauncher",
         "com.zui.setting",
         "com.zui.ota",
+        "com.lenovo.ota",
+        "com.lenovo.penservice",
+        "com.lenovo.screensplit",
+        "com.dolby.daxservice",
+        "com.dolby.dolbyvisionservice",
         "com.zui.safecenter",
         "com.zui.homesettings",
         "com.zui.wallpapersetting",
@@ -88,7 +94,111 @@ object ZuiBloatwareCatalog {
      * Vẫn giữ nguyên OTA (com.zui.ota) và Google Play Services.
      */
     val CURATED_LIST: List<BloatwareEntry> = listOf(
-        // --- KHUYÊN XÓA AN TOÀN (App nội địa TQ, Chợ ứng dụng TQ, Trình duyệt rác, Quảng cáo & Thu thập dữ liệu) ---
+        // --- GÓI RÁC TRÊN ROM QUỐC TẾ (TB373FU - Android 16 / ZUI 17.5 ROW) ---
+        BloatwareEntry(
+            "com.aura.oobe.lenovo",
+            "Aura / IronSource AppCloud (Tự tải app quảng cáo)",
+            "Gói quảng cáo ngầm khét tiếng trên ROM Quốc tế Lenovo chuyên gợi ý & tự cài game rác. Khuyên xóa ngay!",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.lenovo.appdaily",
+            "Lenovo App Daily (Quảng cáo ứng dụng)",
+            "Đề xuất ứng dụng quảng cáo chạy nền trên ROM Quốc tế TB373FU.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.lenovo.ocpl",
+            "Lenovo One-Click Partner Preloads",
+            "Trình cài đặt ứng dụng đối tác quảng cáo cài sẵn.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.tblenovo.tabpushout",
+            "Lenovo Tab Push Marketing",
+            "Dịch vụ đẩy thông báo tiếp thị & quảng cáo trên máy tính bảng Lenovo.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.tblenovo.lenovowhatsnew",
+            "Lenovo What's New",
+            "Thông báo quảng bá tính năng & dịch vụ của Lenovo.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.tblenovo.center",
+            "Lenovo Tab Center / Vantage Promo",
+            "Trung tâm giới thiệu dịch vụ & quảng bá phụ kiện Lenovo.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.tblenovo.ue.config",
+            "Lenovo User Experience Telemetry (ROW)",
+            "Thu thập dữ liệu thói quen sử dụng ngầm trên bản Quốc tế.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.tbsmart.levision",
+            "Lenovo LeVision",
+            "Dịch vụ màn hình chờ & video quảng bá không cần thiết.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.motorola.demo",
+            "Chế độ Trưng bày Cửa hàng (Retail Demo)",
+            "Ứng dụng demo trưng bày ngoài siêu thị, hoàn toàn dư thừa.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.lenovo.dsa",
+            "Lenovo Digital Services Assistant",
+            "Trợ lý dịch vụ hỗ trợ chạy ngầm của Lenovo.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.lmsa.app.lmsapad",
+            "Lenovo Rescue & Smart Assistant Stub",
+            "Ứng dụng cầu nối công cụ cứu hộ PC (không cần nếu không dùng phần mềm LMSA).",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.hf.app.wallpaper",
+            "Ứng dụng Hình nền bên thứ ba cài sẵn",
+            "App hình nền khuyến mãi đi kèm theo ROM.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.google.android.apps.mediahome.launcher",
+            "Google Entertainment Space (Trang vuốt trái nặng máy)",
+            "Trang tổng hợp phim/game quảng cáo khi vuốt sang trái màn hình chính gây khựng Launcher. Gỡ giúp vuốt màn hình chính mượt hơn hẳn!",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.google.android.apps.kids.home",
+            "Google Kids Space (Không gian trẻ em)",
+            "Chế độ trẻ em chạy ngầm tốn tài nguyên nếu bạn không dùng cho bé.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.google.android.videos",
+            "Google TV (Phim dịch vụ thuê/mua)",
+            "Ứng dụng thuê phim Google TV cài sẵn.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.google.android.apps.books",
+            "Google Play Sách",
+            "Ứng dụng đọc sách Google Play Books cài sẵn.",
+            SafetyLevel.RECOMMENDED
+        ),
+        BloatwareEntry(
+            "com.debug.loggerui",
+            "MediaTek Debug Logger UI",
+            "Công cụ ghi nhật ký gỡ lỗi phần cứng chạy ngầm.",
+            SafetyLevel.RECOMMENDED
+        ),
+
+        // --- KHUYÊN XÓA AN TOÀN (ROM Nội Địa CN) ---
         BloatwareEntry(
             "com.lenovo.leos.appstore",
             "Lenovo App Store (LeStore TQ)",

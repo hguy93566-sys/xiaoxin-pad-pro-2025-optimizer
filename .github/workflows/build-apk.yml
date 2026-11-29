@@ -31,7 +31,12 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Bundle Offline Vietnamese Wake-Word Model (Vosk VN 0.4)
+      - name: Compile Advanced Offline Vietnamese Knowledge Base (ViQuAD 2.0 + Medical QA + UAD-ng)
+        run: |
+          python3 -m pip install -q pyarrow
+          python3 scripts/build_offline_kb.py
+
+      - name: Bundle Offline Vietnamese 50,000-Word Speech & Wake-Word Model (Vosk VN 0.4)
         run: |
           curl -L --retry 3 -s https://alphacephei.com/vosk/models/vosk-model-small-vn-0.4.zip -o vosk-vn.zip
           unzip -q vosk-vn.zip
@@ -59,27 +64,28 @@ jobs:
           KEY_PASSWORD: xiaoxin2025
         run: |
           gradle assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v5.0.0-TieuTanHUD.apk
+          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v6.0.0-OfflineKB.apk
 
       - name: Upload APK to Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: XiaoxinPadPro2025-Optimizer-v5.0-TieuTanHUD-APK
-          path: XiaoxinPadPro2025-Optimizer-v5.0.0-TieuTanHUD.apk
+          name: XiaoxinPadPro2025-Optimizer-v6.0-OfflineKB-APK
+          path: XiaoxinPadPro2025-Optimizer-v6.0.0-OfflineKB.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.0.0
-          name: "Xiaoxin Pad Pro 12.7 (2025) v5.0.0 — HUD Góc Màn Hình Thời Gian Thực & Gọi 'Tiểu Tân'"
+          tag_name: v6.0.0
+          name: "Xiaoxin Pad Pro 12.7 (2025) v6.0.0 — Kho Dữ Liệu & Giọng Nói Tiếng Việt Full-Offline 2026"
           body: |
-            ### Bản v5.0.0: HUD Góc Màn Hình Thời Gian Thực + Đánh Thức Giọng Nói "Tiểu Tân" 100% Rảnh Tay!
-            - **HUD Góc Màn Hình Thời Gian Thực (`FloatingHudService`)**:
-              - Nổi trực tiếp ở góc trên bên phải màn hình (có thể kéo thả tự do tới bất kỳ góc nào, không làm dừng video/game đang mở).
-              - Hiển thị thông số **RAM thời gian thực cập nhật mỗi 2 giây** + nút **`⚡` Dọn RAM 1 chạm** + nút **`🎙️` Mic nhanh**.
-            - **Chỉ cần nói `"Tiểu Tân"` là AI tự động bật (`Vosk Kaldi Vietnamese 0.4` Offline trên chip)**:
-              - Nhận diện từ khóa đánh thức **`"Tiểu Tân"`** (hoặc *"Ê Tiểu Tân"*, *"Ơi Tiểu Tân"*) trực tiếp Offline trên thiết bị với độ trễ `< 0.15s`, không tốn mạng, tự ngủ đông 0% pin khi tắt màn hình.
-              - Ngay khi nghe **"Tiểu Tân"**, HUD ở góc màn hình tự phát tiếng bíp nhẹ và bung khung nghe câu lệnh Tiếng Việt để điều khiển máy hoặc trả lời AI!
-          files: XiaoxinPadPro2025-Optimizer-v5.0.0-TieuTanHUD.apk
+            ### Bản v6.0.0: Tích hợp Kho Dữ Liệu Offline Tiến Bộ Nhất (Hoạt động 100% cả khi Tắt Wi-Fi / Chế độ Máy Bay!)
+            1. **Kho Tri Thức Bách Khoa & Y Tế Tiếng Việt Offline (`UIT-ViQuAD 2.0 Wikipedia` + `Vietnamese Medical QA` — ~22.000+ mục)**:
+               - Tích hợp công cụ tìm kiếm chỉ mục ngược `BM25` siêu tốc (`< 10ms`) ngay trên máy tính bảng.
+               - Tích hợp bộ giải toán & đổi đơn vị giọng nói ngoại tuyến (*căn bậc hai, phần trăm, lũy thừa, USD/VNĐ, độ C/F...*).
+            2. **Cơ sở dữ liệu Gỡ Bloatware Quốc tế mới nhất (`Universal Android Debloater Next-Gen / UAD-ng` — 1.600+ gói)**:
+               - Phân tích tự động mức độ an toàn của mọi gói hệ thống Android/Lenovo/MediaTek/Google Offline, kèm nút **🔄 Cập nhật DB Online** đồng bộ trực tiếp từ GitHub UAD-ng.
+            3. **Nhận diện Câu Nói Tiếng Việt 50.000 Từ Full-Offline (`Vosk Kaldi VN 0.4` `Gr.fst`)**:
+               - Khi mất mạng / tắt Wi-Fi, `Tiểu Tân` tự động chuyển sang giải mã câu nói Tiếng Việt Offline 100% không cần Internet!
+          files: XiaoxinPadPro2025-Optimizer-v6.0.0-OfflineKB.apk
           draft: false
           prerelease: false

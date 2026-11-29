@@ -11,8 +11,8 @@ android {
         applicationId = "vn.xiaoxin.optimizer"
         minSdk = 28
         targetSdk = 34
-        versionCode = 500
-        versionName = "5.0.0"
+        versionCode = 600
+        versionName = "6.0.0"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -69,7 +69,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("mdl", "fst", "ie", "dubm", "mat", "stats", "conf", "int")
+        noCompress += listOf("mdl", "fst", "ie", "dubm", "mat", "stats", "conf", "int", "gz")
     }
 
     packaging {

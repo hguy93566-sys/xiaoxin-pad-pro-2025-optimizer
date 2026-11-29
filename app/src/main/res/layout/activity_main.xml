@@ -33,7 +33,7 @@
                     android:id="@+id/tvAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân HUD AI v5.0"
+                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân Offline AI v6.0"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -231,9 +231,37 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="👂 Gọi 'Tiểu Tân' tự động bật AI (Nhận diện Offline Vosk VN siêu nhạy)"
+                        android:text="👂 Gọi 'Tiểu Tân' tự động bật AI (Nhận diện Offline Vosk 50.000 từ VN)"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvOfflineDbStatus"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="📚 Kho Offline: Đang kiểm tra kho Bách Khoa ViQuAD 2.0 + Y tế + UAD-ng..."
+                            android:textColor="@color/accent_blue"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSyncLatestDb"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:layout_marginStart="8dp"
+                            android:text="🔄 Cập nhật DB Online"
+                            android:textColor="@color/accent_green"
+                            android:textSize="11sp"
+                            app:strokeColor="@color/accent_green" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout

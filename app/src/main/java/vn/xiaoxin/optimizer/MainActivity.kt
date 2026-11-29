@@ -43,6 +43,8 @@ import vn.xiaoxin.optimizer.data.ZuiBloatwareCatalog
 import vn.xiaoxin.optimizer.databinding.ActivityMainBinding
 import vn.xiaoxin.optimizer.databinding.DialogWirelessAdbBinding
 import vn.xiaoxin.optimizer.hud.FloatingHudService
+import vn.xiaoxin.optimizer.offline.OfflineKnowledgeEngine
+import vn.xiaoxin.optimizer.offline.UadDatabaseRepository
 import vn.xiaoxin.optimizer.shizuku.ShellResult
 import vn.xiaoxin.optimizer.shizuku.ShizukuShellManager
 import vn.xiaoxin.optimizer.ui.BloatAppAdapter
@@ -375,12 +377,41 @@ class MainActivity : AppCompatActivity() {
             if (FloatingHudService.isHudEnabled(this) && Settings.canDrawOverlays(this)) {
                 FloatingHudService.startHudIfAllowed(this)
             }
-            val msg = if (isChecked) {
-                "👂 Đã bật lắng nghe từ khóa 'Tiểu Tân'!"
-            } else {
-                "Đã tạm tắt gọi bằng từ khóa 'Tiểu Tân' (HUD RAM vẫn hiển thị)."
-            }
+        val msg = if (isChecked) {
+            "👂 Đã bật lắng nghe từ khóa 'Tiểu Tân'!"
+        } else {
+            "Đã tạm tắt gọi bằng từ khóa 'Tiểu Tân' (HUD RAM vẫn hiển thị)."
+        }
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+
+        refreshOfflineDbStatusLabel()
+        binding.btnSyncLatestDb.setOnClickListener {
+            binding.btnSyncLatestDb.isEnabled = false
+            binding.progressBar.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                val (ok, syncMsg) = UadDatabaseRepository.syncLatestFromOnline(this@MainActivity)
+                OfflineKnowledgeEngine.ensureLoaded(this@MainActivity)
+                refreshOfflineDbStatusLabel()
+                if (ok) {
+                    reloadPackages()
+                }
+                binding.progressBar.visibility = View.GONE
+                binding.btnSyncLatestDb.isEnabled = true
+                appendLog(syncMsg)
+                Toast.makeText(this@MainActivity, syncMsg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun refreshOfflineDbStatusLabel() {
+        lifecycleScope.launch {
+            val meta = withContext(Dispatchers.IO) {
+                OfflineKnowledgeEngine.ensureLoaded(this@MainActivity)
+                OfflineKnowledgeEngine.readMetadata(this@MainActivity)
+            }
+            binding.tvOfflineDbStatus.text =
+                "📚 Kho Offline (${meta.version}): ${meta.kbEntries} mục Bách Khoa Wikipedia ViQuAD 2.0 & Y tế • ${meta.uadPackages} gói UAD-ng • 50.000 từ Giọng nói VN"
         }
     }
 
@@ -813,6 +844,11 @@ class MainActivity : AppCompatActivity() {
                     if (pkg in ZuiBloatwareCatalog.CURATED_BY_PKG) continue
                     if (ZuiBloatwareCatalog.isProtected(pkg)) continue
 
+                    val uadEntry = UadDatabaseRepository.lookup(this@MainActivity, pkg)
+                    if (uadEntry != null && uadEntry.removalTier.equals("Unsafe", ignoreCase = true)) {
+                        continue
+                    }
+
                     val appInfo = info.applicationInfo ?: continue
                     val state = when {
                         (appInfo.flags and ApplicationInfo.FLAG_INSTALLED) == 0 -> AppInstallState.UNINSTALLED
@@ -825,17 +861,24 @@ class MainActivity : AppCompatActivity() {
                         pkg
                     }
                     val isSys = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                    val desc = if (isSys) {
-                        "Ứng dụng hệ thống ZUI/Android (Chỉ gỡ nếu bạn biết rõ chức năng)."
+                    val safety = if (uadEntry != null) {
+                        UadDatabaseRepository.mapTierToSafety(uadEntry.removalTier)
                     } else {
-                        "Ứng dụng cài thêm trên máy."
+                        SafetyLevel.USER_SCAN
+                    }
+                    val desc = when {
+                        uadEntry != null && uadEntry.description.isNotEmpty() -> {
+                            "[UAD-ng • ${uadEntry.removalTier}] ${uadEntry.description}"
+                        }
+                        isSys -> "Ứng dụng hệ thống ZUI/Android (Chỉ gỡ nếu bạn biết rõ chức năng)."
+                        else -> "Ứng dụng cài thêm trên máy."
                     }
                     result.add(
                         AppItemUi(
                             packageName = pkg,
                             displayName = label,
                             description = desc,
-                            safetyLevel = SafetyLevel.USER_SCAN,
+                            safetyLevel = safety,
                             state = state,
                             isKeyboard = false,
                             isSelected = pkg in selectedPackages

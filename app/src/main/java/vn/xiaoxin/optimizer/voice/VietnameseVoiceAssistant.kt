@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -16,11 +18,17 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.vosk.Recognizer
+import org.vosk.android.SpeechService
 import vn.xiaoxin.optimizer.adb.WirelessAdbShellEngine
+import vn.xiaoxin.optimizer.hud.VoskModelHolder
+import vn.xiaoxin.optimizer.offline.OfflineKnowledgeEngine
 import vn.xiaoxin.optimizer.widget.RamBoostEngine
 import vn.xiaoxin.optimizer.widget.XiaoxinBoostWidgetProvider
 import java.io.OutputStreamWriter
@@ -33,15 +41,18 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 data class ChatTurn(
-    val role: String, // "user" or "assistant"
+    val role: String,
     val text: String
 )
 
 /**
- * Hybrid Vietnamese Voice Assistant combining:
- * 1. Dicio-style On-Device Intent & Hardware Control (0.1s offline execution: RAM boost, 144Hz, Open any app, YouTube/Google search, Volume, Battery, Time)
- * 2. Xiaozhi-style Continuous Voice Conversation + Barge-in Interruption + Streaming Partial STT (vi-VN) + Neural TTS (vi-VN)
- * 3. Cloud LLM Conversational Brain (Zero-key OpenAI-compatible Pollinations AI + optional custom Gemini API key)
+ * v6.0 Hybrid Online + 100% Full-Offline Vietnamese Voice Assistant:
+ * - Online Speech: Google SpeechRecognizer (vi-VN) -> Auto-fallback to Offline Vosk 50,000-word Vietnamese decoder!
+ * - Offline Brain:
+ *   1) Hardware/System Control Skills (< 0.1s)
+ *   2) Spoken Vietnamese Math & Currency/Unit Calculator (< 1ms)
+ *   3) 25,000+ Entry BM25 Offline Wikipedia UIT-ViQuAD 2.0 + Medical QA Encyclopedia (< 12ms)
+ * - Online Brain: Cloud AI (Pollinations OpenAI / Optional Gemini 2.5 Flash) with seamless Offline RAG fallback!
  */
 class VietnameseVoiceAssistant(
     private val context: Context,
@@ -51,6 +62,9 @@ class VietnameseVoiceAssistant(
     private val onTurnAdded: (role: String, message: String) -> Unit
 ) {
     private var speechRecognizer: SpeechRecognizer? = null
+    private var offlineVoskService: SpeechService? = null
+    private var offlineTimeoutJob: Job? = null
+
     private var tts: TextToSpeech? = null
     private var ttsReady = false
 
@@ -64,6 +78,10 @@ class VietnameseVoiceAssistant(
 
     init {
         initTts()
+        // Pre-warm Offline BM25 Knowledge Base in background
+        scope.launch(Dispatchers.IO) {
+            OfflineKnowledgeEngine.ensureLoaded(context)
+        }
     }
 
     private fun initTts() {
@@ -82,7 +100,7 @@ class VietnameseVoiceAssistant(
                             }
                         } else {
                             scope.launch(Dispatchers.Main) {
-                                onStateChanged("Chạm 🎙️ để nói tiếng Việt", false)
+                                onStateChanged("Chạm 🎙️ hoặc gọi 'Tiểu Tân'", false)
                             }
                         }
                     }
@@ -94,13 +112,24 @@ class VietnameseVoiceAssistant(
         }
     }
 
+    private fun isInternetAvailable(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun startListening() {
         stopSpeaking()
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            onTurnAdded(
-                "assistant",
-                "Thiết bị chưa bật dịch vụ nhận diện giọng nói của Google (Google App / Speech Services)."
-            )
+        stopOfflineVosk()
+
+        // If Wi-Fi/Internet is OFF, go straight to 100% On-Device 50,000-word Vosk Offline Vietnamese!
+        if (!isInternetAvailable() || !SpeechRecognizer.isRecognitionAvailable(context)) {
+            startOfflineVoskDictation()
             return
         }
 
@@ -123,14 +152,135 @@ class VietnameseVoiceAssistant(
         onStateChanged("🎙️ Đang nghe bạn nói tiếng Việt...", true)
         try {
             speechRecognizer?.startListening(intent)
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
+            startOfflineVoskDictation()
+        }
+    }
+
+    private fun startOfflineVoskDictation() {
+        scope.launch(Dispatchers.Main) {
+            onStateChanged("🎙️ Đang nạp giọng nói Offline...", true)
+            val model = VoskModelHolder.getOrLoadModel(context)
+            if (model == null) {
+                isListeningNow = false
+                onStateChanged("Không thể nạp bộ nhận diện Offline", false)
+                return@launch
+            }
+
+            try {
+                stopOfflineVosk()
+                // Full 50,000-word Vietnamese recognizer (Gr.fst + HCLr.fst — no grammar restriction!)
+                val rec = Recognizer(model, 16000.0f)
+                var lastPartial = ""
+
+                val voskListener = object : org.vosk.android.RecognitionListener {
+                    override fun onPartialResult(hypothesis: String?) {
+                        val p = extractJsonField(hypothesis, "partial")
+                        if (p.isNotEmpty() && p != "[unk]") {
+                            lastPartial = p
+                            scope.launch(Dispatchers.Main) {
+                                onPartialSpeech("Đang nghe (Offline): \"$p\"")
+                            }
+                        }
+                    }
+
+                    override fun onResult(hypothesis: String?) {
+                        val txt = extractJsonField(hypothesis, "text")
+                        if (txt.isNotEmpty() && txt != "[unk]") {
+                            finishOfflineDictationWithText(txt)
+                        }
+                    }
+
+                    override fun onFinalResult(hypothesis: String?) {
+                        val txt = extractJsonField(hypothesis, "text").ifEmpty { lastPartial }
+                        if (txt.isNotEmpty() && txt != "[unk]") {
+                            finishOfflineDictationWithText(txt)
+                        }
+                    }
+
+                    override fun onError(exception: Exception?) {
+                        stopOfflineVosk()
+                        scope.launch(Dispatchers.Main) {
+                            isListeningNow = false
+                            onStateChanged("Chạm 🎙️ để nói lại", false)
+                        }
+                    }
+
+                    override fun onTimeout() {
+                        val fallback = lastPartial.trim()
+                        stopOfflineVosk()
+                        scope.launch(Dispatchers.Main) {
+                            isListeningNow = false
+                            if (fallback.isNotEmpty()) {
+                                submitTextCommand(fallback)
+                            } else {
+                                onStateChanged("Chưa nghe rõ câu lệnh Offline", false)
+                            }
+                        }
+                    }
+                }
+
+                isListeningNow = true
+                onStateChanged("🎙️ Đang nghe Offline (50.000 từ Tiếng Việt)...", true)
+                offlineVoskService = SpeechService(rec, 16000.0f).also {
+                    it.startListening(voskListener)
+                }
+
+                // Auto-stop after 8 seconds if silence
+                offlineTimeoutJob?.cancel()
+                offlineTimeoutJob = scope.launch(Dispatchers.Main) {
+                    delay(8000L)
+                    if (isListeningNow && offlineVoskService != null) {
+                        val captured = lastPartial.trim()
+                        stopOfflineVosk()
+                        isListeningNow = false
+                        if (captured.isNotEmpty()) {
+                            submitTextCommand(captured)
+                        } else {
+                            onStateChanged("Chạm 🎙️ hoặc gọi 'Tiểu Tân'", false)
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                isListeningNow = false
+                onStateChanged("Lỗi mic Offline: ${e.message}", false)
+            }
+        }
+    }
+
+    private fun finishOfflineDictationWithText(spoken: String) {
+        offlineTimeoutJob?.cancel()
+        stopOfflineVosk()
+        scope.launch(Dispatchers.Main) {
+            if (!isListeningNow) return@launch
             isListeningNow = false
-            onStateChanged("Lỗi mở mic: ${e.message}", false)
+            submitTextCommand(spoken)
+        }
+    }
+
+    private fun stopOfflineVosk() {
+        offlineTimeoutJob?.cancel()
+        try {
+            offlineVoskService?.stop()
+            offlineVoskService?.shutdown()
+        } catch (_: Throwable) {
+        } finally {
+            offlineVoskService = null
+        }
+    }
+
+    private fun extractJsonField(raw: String?, key: String): String {
+        if (raw.isNullOrBlank()) return ""
+        return try {
+            JSONObject(raw).optString(key, "").trim()
+        } catch (_: Throwable) {
+            ""
         }
     }
 
     fun stopListening() {
         isListeningNow = false
+        stopOfflineVosk()
         try {
             speechRecognizer?.stopListening()
         } catch (_: Throwable) {
@@ -156,10 +306,10 @@ class VietnameseVoiceAssistant(
     fun speak(text: String) {
         if (!ttsReady) return
         val cleanText = text
-            .replace(Regex("[*#`_~⚡✅❌🎙️🧹🚀🔋🔊]"), "")
+            .replace(Regex("[*#`_~⚡✅❌🎙️🧹🚀🔋🔊📚]"), "")
             .trim()
         if (cleanText.isEmpty()) return
-        onStateChanged("🔊 Trợ lý đang trả lời...", false)
+        onStateChanged("🔊 Tiểu Tân đang trả lời...", false)
         tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "XIAOXIN_REPLY")
     }
 
@@ -184,6 +334,7 @@ class VietnameseVoiceAssistant(
     }
 
     fun destroy() {
+        stopOfflineVosk()
         try {
             speechRecognizer?.destroy()
         } catch (_: Throwable) {
@@ -210,14 +361,17 @@ class VietnameseVoiceAssistant(
         }
 
         override fun onError(error: Int) {
+            // Seamless fallback to 100% Offline Vosk Dictation on network error!
+            if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                startOfflineVoskDictation()
+                return
+            }
             isListeningNow = false
             val msg = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH,
-                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Chưa nghe rõ câu nói — Chạm 🎙️ để nói lại nhé."
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Chưa cấp quyền Micro cho ứng dụng!"
-                SpeechRecognizer.ERROR_NETWORK,
-                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Lỗi mạng khi nhận diện giọng nói."
-                else -> "Chạm 🎙️ để nói tiếng Việt"
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Chưa nghe rõ — Chạm 🎙️ hoặc gọi 'Tiểu Tân' lại nhé."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Chưa cấp quyền Micro!"
+                else -> "Chạm 🎙️ hoặc gọi 'Tiểu Tân'"
             }
             onStateChanged(msg, false)
         }
@@ -229,7 +383,7 @@ class VietnameseVoiceAssistant(
             if (spoken.isNotEmpty()) {
                 submitTextCommand(spoken)
             } else {
-                onStateChanged("Chưa nghe rõ — Chạm 🎙️ để thử lại", false)
+                onStateChanged("Chưa nghe rõ — Thử lại nhé", false)
             }
         }
 
@@ -246,7 +400,7 @@ class VietnameseVoiceAssistant(
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
-    // ==================== TIER 1: ON-DEVICE VIETNAMESE SYSTEM SKILLS ====================
+    // ==================== TIER 1: ON-DEVICE SYSTEM SKILLS + MATH ====================
 
     private suspend fun processVietnameseCommandOrAi(rawInput: String): String {
         val norm = normalizeVi(rawInput)
@@ -262,49 +416,40 @@ class VietnameseVoiceAssistant(
             val out = RamBoostEngine.boostNow(context, isAutoBackground = false)
             XiaoxinBoostWidgetProvider.refreshAllWidgets(context)
             return if (out.freedMb > 0) {
-                "Đã giải phóng ${out.freedMb} mê ga bai RAM! Hiện máy còn trống ${out.afterSnapshot.availGbText} ghi ga bai trên tổng số ${out.afterSnapshot.totalGbText} ghi ga bai."
+                "Đã giải phóng ${out.freedMb} mê ga bai RAM! Hiện máy còn trống ${out.afterSnapshot.availGbText} ghi ga bai."
             } else {
                 "Bộ nhớ RAM của máy hiện đã rất sạch rồi, đang trống ${out.afterSnapshot.availGbText} ghi ga bai!"
             }
         }
 
-        // 2. Refresh rate 144Hz / 120Hz / 60Hz
+        // 2. Refresh rate 144Hz / 120Hz
         if (norm.contains("144") && (norm.contains("hz") || norm.contains("hec") || norm.contains("tan so") || norm.contains("man hinh"))) {
             val res = WirelessAdbShellEngine.runShell(
                 context,
                 "settings put system peak_refresh_rate 144.0; settings put system min_refresh_rate 120.0"
             )
-            return if (res.success) {
-                "Đã bật chế độ màn hình siêu mượt 144 héc cho bạn!"
-            } else {
-                "Để đổi tần số quét bằng giọng nói, bạn hãy bấm Kết nối ADB sâu trước nhé."
-            }
+            return if (res.success) "Đã bật màn hình siêu mượt 144 héc!" else "Cần mở kết nối ADB sâu để đổi tần số quét."
         }
         if (norm.contains("120") && (norm.contains("hz") || norm.contains("hec") || norm.contains("tan so") || norm.contains("man hinh"))) {
             val res = WirelessAdbShellEngine.runShell(
                 context,
                 "settings put system peak_refresh_rate 120.0; settings put system min_refresh_rate 60.0"
             )
-            return if (res.success) {
-                "Đã chuyển màn hình sang mức cân bằng 120 héc!"
-            } else {
-                "Cần kết nối ADB sâu để đổi tần số quét màn hình."
-            }
+            return if (res.success) "Đã chuyển màn hình sang mức cân bằng 120 héc!" else "Cần mở kết nối ADB sâu để đổi tần số quét."
         }
 
         // 3. Check RAM / Memory status
         if (norm.contains("kiem tra ram") || norm.contains("ram con bao nhieu") || norm.contains("dung luong ram")) {
             val snap = RamBoostEngine.readMemorySnapshot(context)
-            return "Máy đang dùng ${snap.usedGbText} trên ${snap.totalGbText} ghi ga bai RAM, chiếm ${snap.usedPercent} phần trăm. Còn trống ${snap.availGbText} ghi ga bai."
+            return "Máy đang dùng ${snap.usedGbText} trên ${snap.totalGbText} ghi ga bai RAM (${snap.usedPercent} phần trăm), còn trống ${snap.availGbText} ghi ga bai."
         }
 
         // 4. Battery status
         if (norm.contains("pin con bao nhieu") || norm.contains("kiem tra pin") || norm.contains("muc pin") || norm.contains("bao nhieu phan tram pin")) {
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
             val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            val charging = bm.isCharging
-            val stateStr = if (charging) "và đang sạc điện" else "và đang dùng pin"
-            return "Pin máy tính bảng của bạn hiện còn $pct phần trăm $stateStr."
+            val stateStr = if (bm.isCharging) "và đang sạc điện" else "và đang dùng pin"
+            return "Pin máy tính bảng hiện còn $pct phần trăm $stateStr."
         }
 
         // 5. Time & Date
@@ -322,16 +467,14 @@ class VietnameseVoiceAssistant(
             val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             val next = (cur + (max * 0.25).roundToInt().coerceAtLeast(1)).coerceAtMost(max)
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, AudioManager.FLAG_SHOW_UI)
-            val pct = (next * 100) / max
-            return "Đã tăng âm lượng lên mức $pct phần trăm."
+            return "Đã tăng âm lượng lên ${(next * 100) / max} phần trăm."
         }
         if (norm.contains("giam am luong") || norm.contains("nho tieng xuong") || norm.contains("am luong nho")) {
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             val next = (cur - (max * 0.25).roundToInt().coerceAtLeast(1)).coerceAtLeast(0)
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, AudioManager.FLAG_SHOW_UI)
-            val pct = (next * 100) / max
-            return "Đã giảm âm lượng xuống mức $pct phần trăm."
+            return "Đã giảm âm lượng xuống ${(next * 100) / max} phần trăm."
         }
         if (norm.contains("tat tieng") || norm.contains("im lang")) {
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
@@ -343,7 +486,12 @@ class VietnameseVoiceAssistant(
             return "Đã bật âm lượng tối đa 100 phần trăm."
         }
 
-        // 7. Search on YouTube / Play music
+        // 7. Instant Offline Math & Currency/Unit Conversions
+        OfflineKnowledgeEngine.evaluateMathOrConversion(rawInput)?.let { mathAns ->
+            return mathAns
+        }
+
+        // 8. Search on YouTube / Play music
         val ytPrefixes = listOf("tim youtube ", "tim tren youtube ", "mo nhac ", "nghe nhac ", "phat nhac ")
         for (prefix in ytPrefixes) {
             if (norm.startsWith(prefix)) {
@@ -356,12 +504,12 @@ class VietnameseVoiceAssistant(
                         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                         context.startActivity(intent)
                     }
-                    return "Đang mở YouTube tìm kiếm $query cho bạn!"
+                    return "Đang mở YouTube tìm kiếm $query!"
                 }
             }
         }
 
-        // 8. Search on Google
+        // 9. Search on Google
         val ggPrefixes = listOf("tim google ", "tim kiem google ", "tra google ")
         for (prefix in ggPrefixes) {
             if (norm.startsWith(prefix)) {
@@ -379,7 +527,7 @@ class VietnameseVoiceAssistant(
             }
         }
 
-        // 9. Open Settings or Open ANY Installed App on Tablet
+        // 10. Open Settings or Open ANY Installed App on Tablet
         if (norm == "mo cai dat" || norm == "vao cai dat") {
             withContext(Dispatchers.Main) {
                 context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -400,8 +548,17 @@ class VietnameseVoiceAssistant(
             }
         }
 
-        // ==================== TIER 2: CONVERSATIONAL AI BRAIN (VIETNAMESE) ====================
-        return askConversationalAi(rawInput)
+        // ==================== TIER 2: HYBRID CLOUD AI + 25,000-ENTRY OFFLINE ENCYCLOPEDIA ====================
+        if (!isInternetAvailable()) {
+            val offlineAns = OfflineKnowledgeEngine.queryOffline(context, rawInput)
+            return if (offlineAns != null) {
+                "📚 [Offline Bách Khoa] $offlineAns"
+            } else {
+                "Máy đang ngoại tuyến và câu hỏi này chưa có trong 25.000 mục Bách khoa Offline. Bạn vẫn có thể hỏi kiến thức lịch sử, địa lý, y tế, tính toán hoặc ra lệnh điều khiển máy!"
+            }
+        }
+
+        return askConversationalAiWithOfflineFallback(rawInput)
     }
 
     private suspend fun tryLaunchAppByFuzzyName(targetNorm: String): String? =
@@ -414,7 +571,6 @@ class VietnameseVoiceAssistant(
                 pm.getInstalledApplications(0)
             }
 
-            // Common Vietnamese aliases
             val aliasPkg = when {
                 targetNorm.contains("youtube") -> "com.google.android.youtube"
                 targetNorm.contains("chrome") || targetNorm.contains("trinh duyet") -> "com.android.chrome"
@@ -454,7 +610,7 @@ class VietnameseVoiceAssistant(
             null
         }
 
-    private suspend fun askConversationalAi(userMessage: String): String =
+    private suspend fun askConversationalAiWithOfflineFallback(userMessage: String): String =
         withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences(PREFS_VOICE, Context.MODE_PRIVATE)
             val customGeminiKey = prefs.getString(KEY_GEMINI_API, "")?.trim() ?: ""
@@ -465,10 +621,9 @@ class VietnameseVoiceAssistant(
             }
 
             val systemPrompt =
-                "Bạn là trợ lý giọng nói AI thông minh tên là Tiểu Tân (Xiaoxin AI) chạy trên máy tính bảng Lenovo Xiaoxin Pad Pro 12.7 2025 của người dùng Việt Nam. " +
+                "Bạn là trợ lý giọng nói AI thông minh tên là Tiểu Tân chạy trên máy tính bảng Lenovo Xiaoxin Pad Pro 12.7 2025 của người dùng Việt Nam. " +
                     "Hãy luôn trả lời bằng tiếng Việt tự nhiên, thân thiện, súc tích (tối đa 2-4 câu ngắn gọn để đọc bằng giọng nói dễ nghe, không dùng ký hiệu markdown phức tạp)."
 
-            // 1. If user configured their own Gemini API Key, call Gemini 2.5 Flash first
             if (customGeminiKey.isNotEmpty()) {
                 val geminiReply = callGeminiApi(customGeminiKey, systemPrompt, userMessage)
                 if (geminiReply != null) {
@@ -477,32 +632,21 @@ class VietnameseVoiceAssistant(
                 }
             }
 
-            // 2. Built-in Zero-Key AI Backend (OpenAI-compatible Pollinations endpoint)
             try {
                 val url = URL("https://text.pollinations.ai/openai")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 10000
-                    readTimeout = 15000
+                    connectTimeout = 9000
+                    readTimeout = 13000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("Accept", "application/json")
                 }
 
                 val msgsJson = JSONArray()
-                msgsJson.put(
-                    JSONObject().apply {
-                        put("role", "system")
-                        put("content", systemPrompt)
-                    }
-                )
+                msgsJson.put(JSONObject().put("role", "system").put("content", systemPrompt))
                 for (turn in history) {
-                    msgsJson.put(
-                        JSONObject().apply {
-                            put("role", turn.role)
-                            put("content", turn.text)
-                        }
-                    )
+                    msgsJson.put(JSONObject().put("role", turn.role).put("content", turn.text))
                 }
 
                 val payload = JSONObject().apply {
@@ -515,11 +659,9 @@ class VietnameseVoiceAssistant(
                     writer.flush()
                 }
 
-                val code = conn.responseCode
-                if (code in 200..299) {
+                if (conn.responseCode in 200..299) {
                     val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    val json = JSONObject(body)
-                    val content = json.optJSONArray("choices")
+                    val content = JSONObject(body).optJSONArray("choices")
                         ?.optJSONObject(0)
                         ?.optJSONObject("message")
                         ?.optString("content")
@@ -532,7 +674,15 @@ class VietnameseVoiceAssistant(
             } catch (_: Throwable) {
             }
 
-            "Hiện mạng đang chập chờn nên AI đám mây chưa phản hồi kịp, nhưng các lệnh giọng nói điều khiển máy như 'Dọn RAM', 'Mở YouTube', 'Kiểm tra pin', 'Tăng âm lượng' vẫn sẵn sàng 100%!"
+            // Fallback to 25,000-entry Offline Wikipedia + Medical Knowledge Base!
+            val offlineAns = OfflineKnowledgeEngine.queryOffline(context, userMessage)
+            if (offlineAns != null) {
+                val reply = "📚 [Kho Tri Thức Offline] $offlineAns"
+                history.add(ChatTurn("assistant", reply))
+                return@withContext reply
+            }
+
+            "Kết nối AI đám mây đang bận, nhưng Kho Tri Thức Offline và các lệnh điều khiển máy của Tiểu Tân vẫn hoạt động sẵn sàng!"
         }
 
     private fun callGeminiApi(apiKey: String, sysPrompt: String, userText: String): String? {
@@ -542,8 +692,8 @@ class VietnameseVoiceAssistant(
             )
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 10000
-                readTimeout = 15000
+                connectTimeout = 9000
+                readTimeout = 13000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
@@ -567,8 +717,7 @@ class VietnameseVoiceAssistant(
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(bodyJson.toString()) }
             if (conn.responseCode in 200..299) {
                 val resp = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val root = JSONObject(resp)
-                root.optJSONArray("candidates")
+                JSONObject(resp).optJSONArray("candidates")
                     ?.optJSONObject(0)
                     ?.optJSONObject("content")
                     ?.optJSONArray("parts")

@@ -1,26 +1,15 @@
 package vn.xiaoxin.optimizer.hud
 
 import android.content.Context
-import android.content.res.AssetManager
 import android.util.Log
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import org.vosk.LibVosk
-import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
 import org.vosk.android.SpeechService
 import vn.xiaoxin.optimizer.voice.VietnameseVoiceAssistant
-import java.io.File
-import java.io.FileOutputStream
 
-/**
- * 100% On-Device Offline Vietnamese Wake-Word Spotter powered by Vosk Kaldi (vosk-model-small-vn-0.4).
- * Uses constrained Kaldi JSON Grammar so only "Tiểu Tân" trigger phrases activate, ignoring background noise/TV.
- */
 class VoskWakeWordEngine(
     private val context: Context,
     private val onWakeWordDetected: () -> Unit,
@@ -36,32 +25,21 @@ class VoskWakeWordEngine(
     @Volatile
     private var lastTriggerTimeMs = 0L
 
-    suspend fun initializeModel(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            LibVosk.setLogLevel(LogLevel.WARNINGS)
-            val modelDir = ensureAssetModelUnpacked(context.applicationContext)
-            if (modelDir == null) {
-                withContext(Dispatchers.Main) {
-                    onEngineStatus(false, "Không tìm thấy model Wake-Word trong APK")
-                }
-                return@withContext false
-            }
-            model = Model(modelDir.absolutePath)
-            withContext(Dispatchers.Main) {
-                onEngineStatus(true, "Đã sẵn sàng nghe 'Tiểu Tân'")
-            }
+    suspend fun initializeModel(): Boolean {
+        val loaded = VoskModelHolder.getOrLoadModel(context)
+        return if (loaded != null) {
+            model = loaded
+            onEngineStatus(true, "Đã sẵn sàng nghe 'Tiểu Tân' (Offline)")
             true
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to init Vosk Vietnamese model", t)
-            withContext(Dispatchers.Main) {
-                onEngineStatus(false, "Lỗi nạp model: ${t.message}")
-            }
+        } else {
+            onEngineStatus(false, "Chưa nạp được model Wake-Word")
             false
         }
     }
 
     fun startWakeListening() {
-        val loadedModel = model ?: return
+        val loadedModel = model ?: VoskModelHolder.peekModel() ?: return
+        model = loadedModel
         isPausedForCommand = false
 
         if (speechService != null) {
@@ -112,12 +90,8 @@ class VoskWakeWordEngine(
 
     fun release() {
         stopWakeListening()
-        try {
-            model?.close()
-        } catch (_: Throwable) {
-        } finally {
-            model = null
-        }
+        // Shared Model in VoskModelHolder remains alive for fast reuse
+        model = null
     }
 
     override fun onPartialResult(hypothesis: String?) {
@@ -149,14 +123,12 @@ class VoskWakeWordEngine(
         if (text.isBlank() || text == "[unk]") return
 
         val norm = VietnameseVoiceAssistant.normalizeVi(text)
-        val matched = WAKE_VARIANTS.any { norm.contains(it) }
-        if (matched) {
+        if (WAKE_VARIANTS.any { norm.contains(it) }) {
             val now = System.currentTimeMillis()
             if (now - lastTriggerTimeMs < 2000L) return
             lastTriggerTimeMs = now
             isPausedForCommand = true
 
-            // Immediately release AudioRecord so Android SpeechRecognizer gets clean mic access
             stopWakeListening()
             onWakeWordDetected()
         }
@@ -164,60 +136,6 @@ class VoskWakeWordEngine(
 
     companion object {
         private const val TAG = "VoskWakeWord"
-        private const val ASSET_MODEL_DIR = "model-vn"
-        private const val TARGET_DIR_NAME = "vosk-model-vn-0.4"
-        private const val MODEL_STAMP = "vn-0.4-r1"
-
-        private val WAKE_VARIANTS = listOf(
-            "tieu tan",
-            "tieu tam",
-            "kieu tan"
-        )
-
-        private fun ensureAssetModelUnpacked(context: Context): File? {
-            val targetRoot = File(context.filesDir, TARGET_DIR_NAME)
-            val stampFile = File(targetRoot, ".unpacked_stamp")
-            if (stampFile.exists() && stampFile.readText().trim() == MODEL_STAMP &&
-                File(targetRoot, "am/final.mdl").exists()
-            ) {
-                return targetRoot
-            }
-
-            val assets = context.assets
-            val topEntries = assets.list(ASSET_MODEL_DIR) ?: return null
-            if (topEntries.isEmpty()) return null
-
-            if (targetRoot.exists()) {
-                targetRoot.deleteRecursively()
-            }
-            copyAssetFolderRecursive(assets, ASSET_MODEL_DIR, targetRoot)
-            stampFile.writeText(MODEL_STAMP)
-            return targetRoot
-        }
-
-        private fun copyAssetFolderRecursive(
-            assets: AssetManager,
-            assetPath: String,
-            destFile: File
-        ) {
-            val children = assets.list(assetPath)
-            if (children.isNullOrEmpty()) {
-                destFile.parentFile?.mkdirs()
-                assets.open(assetPath).use { input ->
-                    FileOutputStream(destFile).use { output ->
-                        input.copyTo(output, bufferSize = 32 * 1024)
-                    }
-                }
-            } else {
-                destFile.mkdirs()
-                for (child in children) {
-                    copyAssetFolderRecursive(
-                        assets,
-                        "$assetPath/$child",
-                        File(destFile, child)
-                    )
-                }
-            }
-        }
+        private val WAKE_VARIANTS = listOf("tieu tan", "tieu tam", "kieu tan")
     }
 }

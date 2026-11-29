@@ -33,7 +33,7 @@
                     android:id="@+id/tvAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Xiaoxin Pad Pro 12.7 (2025) Optimizer &amp; AI v4.0"
+                    android:text="Xiaoxin Pad Pro 12.7 (2025) — Tiểu Tân HUD AI v5.0"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -207,10 +207,39 @@
                         app:strokeColor="@color/divider_color" />
                 </LinearLayout>
 
+                <!-- Real-Time Corner HUD + "Tiểu Tân" Wake Word Switches -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:background="@color/bg_card"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchFloatingHud"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="🟢 Bật HUD Góc Màn Hình Thời Gian Thực (Luôn nổi trên mọi ứng dụng/game)"
+                        android:textColor="@color/accent_green"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchWakeTieuTan"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="👂 Gọi 'Tiểu Tân' tự động bật AI (Nhận diện Offline Vosk VN siêu nhạy)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 

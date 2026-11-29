@@ -3,6 +3,7 @@ package vn.xiaoxin.optimizer.widget
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import vn.xiaoxin.optimizer.hud.FloatingHudService
 
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -13,6 +14,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 if (RamBoostEngine.isBackgroundGuardEnabled(context)) {
                     RamGuardService.startServiceSafely(context)
                 }
+                FloatingHudService.startHudIfAllowed(context)
             }
         }
     }

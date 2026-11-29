@@ -11,8 +11,12 @@ android {
         applicationId = "vn.xiaoxin.optimizer"
         minSdk = 28
         targetSdk = 34
-        versionCode = 400
-        versionName = "4.0.0"
+        versionCode = 500
+        versionName = "5.0.0"
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -64,6 +68,10 @@ android {
         viewBinding = true
     }
 
+    androidResources {
+        noCompress += listOf("mdl", "fst", "ie", "dubm", "mat", "stats", "conf", "int")
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1,LICENSE*,NOTICE*,DEPENDENCIES}"
@@ -80,12 +88,16 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
+    // On-device Offline Vietnamese Wake-Word Engine ("Tiểu Tân") via Vosk Kaldi
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+
     // Built-in Wireless ADB (No Shizuku required!)
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("com.github.MuntashirAkon:sun-security-android:1.1")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
 
-    // Optional Shizuku fallback if user already has it installed
+    // Optional Shizuku fallback
     val shizukuVersion = "13.1.5"
     implementation("dev.rikka.shizuku:api:$shizukuVersion")
     implementation("dev.rikka.shizuku:provider:$shizukuVersion")

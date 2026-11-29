@@ -42,6 +42,7 @@ import vn.xiaoxin.optimizer.data.SafetyLevel
 import vn.xiaoxin.optimizer.data.ZuiBloatwareCatalog
 import vn.xiaoxin.optimizer.databinding.ActivityMainBinding
 import vn.xiaoxin.optimizer.databinding.DialogWirelessAdbBinding
+import vn.xiaoxin.optimizer.hud.FloatingHudService
 import vn.xiaoxin.optimizer.shizuku.ShellResult
 import vn.xiaoxin.optimizer.shizuku.ShizukuShellManager
 import vn.xiaoxin.optimizer.ui.BloatAppAdapter
@@ -132,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         shizukuManager.registerListeners()
 
         setupVoiceAssistant()
+        setupFloatingHudControls()
         setupHeaderAndTabs()
         setupRamWidgetCard()
         setupDebloatTab()
@@ -222,6 +224,14 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     binding.tvVoiceState.text = stateLabel
                     if (isListening) {
+                        // Pause HUD Vosk wake-word while in-app mic is recording
+                        if (FloatingHudService.isHudEnabled(this) && Settings.canDrawOverlays(this)) {
+                            startService(
+                                Intent(this, FloatingHudService::class.java).apply {
+                                    action = FloatingHudService.ACTION_PAUSE_WAKE_TEMP
+                                }
+                            )
+                        }
                         binding.btnVoiceMic.text = "🔴 Đang nghe..."
                         binding.btnVoiceMic.backgroundTintList =
                             android.content.res.ColorStateList.valueOf(
@@ -233,6 +243,10 @@ class MainActivity : AppCompatActivity() {
                             android.content.res.ColorStateList.valueOf(
                                 ContextCompat.getColor(this, R.color.accent_green)
                             )
+                        // Resume HUD Vosk wake-word once finished
+                        if (!stateLabel.contains("Đang xử lý") && !stateLabel.contains("Đang nhận diện")) {
+                            FloatingHudService.startHudIfAllowed(this)
+                        }
                     }
                 }
             },
@@ -310,6 +324,63 @@ class MainActivity : AppCompatActivity() {
         }
         binding.chipCmdAskAi.setOnClickListener {
             voiceAssistant.submitTextCommand("Cho tôi 3 mẹo sử dụng Xiaoxin Pad Pro 12.7 bền pin nhất")
+        }
+    }
+
+    private fun setupFloatingHudControls() {
+        binding.switchFloatingHud.isChecked = FloatingHudService.isHudEnabled(this)
+        binding.switchWakeTieuTan.isChecked = FloatingHudService.isWakeWordEnabled(this)
+
+        // Start automatically on launch if permissions are ready
+        if (FloatingHudService.isHudEnabled(this) && Settings.canDrawOverlays(this)) {
+            FloatingHudService.startHudIfAllowed(this)
+        }
+
+        binding.switchFloatingHud.setOnCheckedChangeListener { _, isChecked ->
+            FloatingHudService.setHudEnabled(this, isChecked)
+            if (isChecked) {
+                if (!Settings.canDrawOverlays(this)) {
+                    Toast.makeText(
+                        this,
+                        "Hãy bật quyền 'Hiển thị trên các ứng dụng khác' cho Xiaoxin Optimizer!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:$packageName")
+                        )
+                    )
+                } else {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                    FloatingHudService.startHudIfAllowed(this)
+                    Toast.makeText(
+                        this,
+                        "🟢 Đã bật HUD Thời Gian Thực ở góc phải trên màn hình!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } else {
+                stopService(Intent(this, FloatingHudService::class.java))
+                Toast.makeText(this, "Đã tắt HUD góc màn hình.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.switchWakeTieuTan.setOnCheckedChangeListener { _, isChecked ->
+            FloatingHudService.setWakeWordEnabled(this, isChecked)
+            if (FloatingHudService.isHudEnabled(this) && Settings.canDrawOverlays(this)) {
+                FloatingHudService.startHudIfAllowed(this)
+            }
+            val msg = if (isChecked) {
+                "👂 Đã bật lắng nghe từ khóa 'Tiểu Tân'!"
+            } else {
+                "Đã tạm tắt gọi bằng từ khóa 'Tiểu Tân' (HUD RAM vẫn hiển thị)."
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
     }
 

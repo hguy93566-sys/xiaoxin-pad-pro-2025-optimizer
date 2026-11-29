@@ -10,8 +10,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
-    <!-- Vietnamese Voice Assistant microphone permission -->
+    <!-- Real-Time Corner HUD Overlay & Vietnamese Wake-Word Microphone -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Background RAM Cleaner & Boot Auto-Start permissions -->
@@ -50,13 +52,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Register as Digital Voice Assistant option on Android -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <action android:name="android.intent.action.VOICE_COMMAND" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Real-Time Corner Floating HUD + "Tiểu Tân" Always-On Wake-Word Service -->
+        <service
+            android:name=".hud.FloatingHudService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="microphone|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Real-time corner RAM telemetry HUD and hands-free voice wake word listener" />
+        </service>
 
         <!-- Foreground service for Wireless Debugging pairing -->
         <service
@@ -94,7 +106,7 @@
                 android:resource="@xml/xiaoxin_boost_widget_info" />
         </receiver>
 
-        <!-- Auto-start background RAM guard after reboot -->
+        <!-- Auto-start background RAM guard & Corner HUD after reboot -->
         <receiver
             android:name=".widget.BootCompletedReceiver"
             android:enabled="true"

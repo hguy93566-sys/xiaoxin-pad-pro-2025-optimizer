@@ -2,6 +2,9 @@
 -keep class vn.xiaoxin.optimizer.adb.** { *; }
 -keep class vn.xiaoxin.optimizer.widget.** { *; }
 -keep class vn.xiaoxin.optimizer.voice.** { *; }
+-keep class vn.xiaoxin.optimizer.hud.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class org.vosk.** { *; }
 -keep class rikka.shizuku.** { *; }
 -keep class io.github.muntashirakon.adb.** { *; }
 -keep class org.conscrypt.** { *; }

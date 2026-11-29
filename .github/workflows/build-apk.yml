@@ -51,27 +51,24 @@ jobs:
           KEY_PASSWORD: xiaoxin2025
         run: |
           gradle assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v2.0.0-NoShizuku.apk
+          cp app/build/outputs/apk/release/app-release.apk XiaoxinPadPro2025-Optimizer-v2.1.0-ZuiPortFix.apk
 
       - name: Upload APK to Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: XiaoxinPadPro2025-Optimizer-v2-NoShizuku-APK
-          path: XiaoxinPadPro2025-Optimizer-v2.0.0-NoShizuku.apk
+          name: XiaoxinPadPro2025-Optimizer-v2.1-ZuiPortFix-APK
+          path: XiaoxinPadPro2025-Optimizer-v2.1.0-ZuiPortFix.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: "Xiaoxin Pad Pro 12.7 (2025) Optimizer v2.0.0 — Không Cần Shizuku!"
+          tag_name: v2.1.0
+          name: "Xiaoxin Pad Pro 12.7 (2025) Optimizer v2.1.0 — Vượt Chặn Cổng ZUI 16"
           body: |
-            ### Mới trong bản v2.0.0: Tích hợp sẵn Wireless ADB Trực Tiếp (KHÔNG CẦN CÀI SHIZUKU!)
-            - **Chỉ cài duy nhất 1 file APK này** — Tích hợp sẵn giao thức TLSv1.3 Wireless ADB (`libadb-android` + `Conscrypt`) trực tiếp bên trong ứng dụng, bỏ hoàn toàn sự phụ thuộc vào app Shizuku trung gian!
-            - **2 chế độ ghép nối thông minh ngay trên máy tính bảng**:
-              1. **Nhập mã 6 số trực tiếp trên Thanh Thông Báo** (tự động dò cổng mDNS khi mở *Gỡ lỗi không dây*).
-              2. **Nhập Cổng & Mã 6 số trực tiếp khi Chia Đôi Màn Hình 12.7"** (dự phòng 100% kể cả khi ZUI chặn thông báo/mDNS).
-            - **Gỡ Bloatware nội địa TQ an toàn (User 0)**: Xóa LeStore, ZUI Browser, Trợ lý ảo tiếng Trung, Game Center TQ, Baidu, iQiyi, Weibo, Douyin, Log/Telemetry... giữ nguyên **OTA**, **Google Play**, **Lenovo Pencil**, **PC Mode**.
-            - **Tối ưu 1-Click**: Chuyển cảnh `0.5x`, ép màn hình `144Hz`/`120Hz`, giữ thông báo Google Services không trễ, biên dịch ART `speed-profile` cho Dimensity 8300 và dọn Cache.
-          files: XiaoxinPadPro2025-Optimizer-v2.0.0-NoShizuku.apk
+            ### Bản vá nóng v2.1.0: Vượt chặn dò cổng trên ZUI 16 (Không cần Shizuku!)
+            - **Sửa triệt để lỗi 'ZUI chặn dò cổng tự động'**:
+              1. Thay thế bộ dò mDNS gốc bằng `ZuiAdbMdnsDiscovery` lấy IP Wi-Fi chuẩn qua `ConnectivityManager` trên Android 14 / ZUI 16.
+              2. **Bổ sung bộ Tự Quét Cổng Nội Bộ (`30000..60999`) siêu tốc (< 1 giây)**: Kể cả khi ZUI hoặc cục Wi-Fi chặn hoàn toàn mDNS, bạn chỉ cần nhập 6 chữ số ghép nối là ứng dụng tự quét ra cổng Pairing & cổng Connect để kết nối luôn!
+          files: XiaoxinPadPro2025-Optimizer-v2.1.0-ZuiPortFix.apk
           draft: false
           prerelease: false

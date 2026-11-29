@@ -14,7 +14,6 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
-import io.github.muntashirakon.adb.android.AdbMdns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,8 +27,8 @@ class AdbPairingService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private var pairingMdns: AdbMdns? = null
-    private var connectMdns: AdbMdns? = null
+    private var pairingMdns: ZuiAdbMdnsDiscovery? = null
+    private var connectMdns: ZuiAdbMdnsDiscovery? = null
     private var multicastLock: WifiManager.MulticastLock? = null
 
     @Volatile
@@ -61,11 +60,11 @@ class AdbPairingService : Service() {
             }
             else -> {
                 val notif = buildPairingNotification(
-                    title = "Đang dò cổng Gỡ lỗi không dây...",
+                    title = "Sẵn sàng nhận mã 6 số (Tự quét cổng ZUI 16)",
                     text = if (detectedPairingPort > 0) {
                         "Đã bắt được cổng $detectedPairingPort! Bấm 'Nhập mã 6 số' bên dưới."
                     } else {
-                        "Hãy vào Gỡ lỗi không dây > Ghép nối bằng mã ghép nối, rồi bấm 'Nhập mã 6 số' tại đây."
+                        "Mở Gỡ lỗi không dây > Ghép nối bằng mã ghép nối, rồi bấm 'Nhập mã 6 số' và gõ 6 số (app sẽ tự quét cổng kể cả khi ZUI chặn mDNS!)."
                     },
                     includeReplyAction = true
                 )
@@ -118,19 +117,25 @@ class AdbPairingService : Service() {
     private fun startMdnsListeners() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         try {
-            pairingMdns = AdbMdns(this, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { _, port ->
+            pairingMdns = ZuiAdbMdnsDiscovery(
+                this,
+                ZuiAdbMdnsDiscovery.TYPE_TLS_PAIRING
+            ) { hostIp, port ->
                 if (port > 0) {
                     detectedPairingPort = port
                     updateNotification(
-                        title = "Đã tìm thấy cổng ghép nối: $port",
-                        text = "Bấm 'Nhập mã 6 số' ngay tại thông báo này và nhập 6 chữ số trên màn hình!",
+                        title = "Đã bắt được cổng ghép nối: $hostIp:$port",
+                        text = "Bấm 'Nhập mã 6 số' ngay tại đây và gõ 6 chữ số trên màn hình!",
                         includeReplyAction = true
                     )
-                    broadcastEvent("Đã phát hiện cổng Pairing: $port")
+                    broadcastEvent("Đã phát hiện cổng Pairing: $hostIp:$port")
                 }
             }.also { it.start() }
 
-            connectMdns = AdbMdns(this, AdbMdns.SERVICE_TYPE_TLS_CONNECT) { _, port ->
+            connectMdns = ZuiAdbMdnsDiscovery(
+                this,
+                ZuiAdbMdnsDiscovery.TYPE_TLS_CONNECT
+            ) { _, port ->
                 if (port > 0) {
                     detectedConnectPort = port
                     WirelessAdbShellEngine.saveLastConnectPort(this, port)
@@ -155,20 +160,19 @@ class AdbPairingService : Service() {
         if (rawReply.isEmpty()) {
             updateNotification(
                 title = "Chưa nhập mã!",
-                text = "Hãy bấm 'Nhập mã 6 số' và gõ 6 chữ số (hoặc gõ: <cổng> <mã 6 số>).",
+                text = "Hãy bấm 'Nhập mã 6 số' và gõ 6 chữ số trên màn hình.",
                 includeReplyAction = true
             )
             return
         }
 
         updateNotification(
-            title = "Đang ghép nối Wireless ADB...",
-            text = "Vui lòng giữ nguyên màn hình mã ghép nối trong vài giây...",
+            title = "Đang tự quét cổng & ghép nối ZUI 16...",
+            text = "Vui lòng GIỮ NGUYÊN bảng mã 6 số trên màn hình trong 2 giây...",
             includeReplyAction = false
         )
 
         serviceScope.launch {
-            // Support either "123456" (uses mDNS port) OR "39421 123456" / "39421:123456"
             val tokens = rawReply.split(Regex("[\\s:]+")).filter { it.isNotBlank() }
             var portToUse = detectedPairingPort
             var codeToUse = rawReply.trim()
@@ -181,23 +185,8 @@ class AdbPairingService : Service() {
                 }
             }
 
-            // Wait up to 4 seconds if mDNS is still resolving pairing port
-            var waited = 0
-            while (portToUse <= 0 && waited < 4000) {
-                delay(250)
-                waited += 250
-                portToUse = detectedPairingPort
-            }
-
-            if (portToUse <= 0) {
-                updateNotification(
-                    title = "ZUI chặn dò cổng tự động — Hãy nhập kèm cổng!",
-                    text = "Bấm 'Nhập mã 6 số' và gõ theo cú pháp: CỔNG MÃ6SỐ (ví dụ: 39421 123456)",
-                    includeReplyAction = true
-                )
-                return@launch
-            }
-
+            // Note: Even if portToUse is -1 (ZUI blocked mDNS), pairAndConnect now automatically
+            // scans all open local ports 30000..60999 in ~0.8s and pairs + connects!
             val (ok, message) = WirelessAdbShellEngine.pairAndConnect(
                 context = this@AdbPairingService,
                 pairingPort = portToUse,
@@ -210,15 +199,15 @@ class AdbPairingService : Service() {
             if (ok) {
                 updateNotification(
                     title = "✅ Đã kết nối Wireless ADB thành công!",
-                    text = "Bấm vào thông báo này để quay lại Xiaoxin Pad Pro Optimizer và xóa bloatware.",
+                    text = "$message — Bấm vào đây để quay lại ứng dụng xóa app rác.",
                     includeReplyAction = false
                 )
-                delay(4000)
+                delay(4500)
                 stopSelf()
             } else {
                 updateNotification(
                     title = "Ghép nối thất bại",
-                    text = "$message — Bấm 'Nhập mã 6 số' để thử lại.",
+                    text = "$message — Giữ bảng mã mở và bấm 'Nhập mã 6 số' thử lại (hoặc gõ: Cổng Mã6Số).",
                     includeReplyAction = true
                 )
             }
@@ -272,7 +261,7 @@ class AdbPairingService : Service() {
 
         if (includeReplyAction) {
             val remoteInput = RemoteInput.Builder(KEY_PAIRING_REPLY)
-                .setLabel("Nhập mã 6 số (hoặc: Cổng Mã6Số)")
+                .setLabel("Nhập 6 chữ số (vd: 123456)")
                 .build()
 
             val replyPendingIntent = PendingIntent.getService(

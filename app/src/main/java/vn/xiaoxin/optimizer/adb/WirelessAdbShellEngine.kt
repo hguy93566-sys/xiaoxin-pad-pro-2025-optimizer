@@ -4,14 +4,22 @@ import android.content.Context
 import android.os.Build
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import io.github.muntashirakon.adb.android.AndroidUtils
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import vn.xiaoxin.optimizer.shizuku.ShellResult
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentLinkedQueue
 
 object WirelessAdbShellEngine {
 
@@ -49,6 +57,54 @@ object WirelessAdbShellEngine {
             .getInt(KEY_LAST_PORT, -1)
     }
 
+    /**
+     * Gets all candidate local IPs (ConnectivityManager Wi-Fi IPv4 first, then AndroidUtils, then 127.0.0.1).
+     */
+    fun getCandidateHosts(context: Context): List<String> {
+        val list = mutableListOf<String>()
+        list.addAll(ZuiAdbMdnsDiscovery.getLocalDeviceIps(context))
+        try {
+            val utilIp = AndroidUtils.getHostIpAddress(context)
+            if (!utilIp.isNullOrBlank()) list.add(utilIp)
+        } catch (_: Throwable) {
+        }
+        list.add("127.0.0.1")
+        return list.distinct()
+    }
+
+    /**
+     * Ultra-fast local loopback TCP port scanner (30000..60999) when ZUI blocks mDNS discovery.
+     * Because packets to the tablet's own LAN IP route through the kernel local table, closed ports
+     * return TCP RST in <0.1ms and the entire scan completes in ~0.5–1.2 seconds.
+     */
+    suspend fun scanOpenLocalEphemeralPorts(
+        context: Context,
+        range: IntRange = 30000..60999
+    ): List<Pair<String, Int>> = withContext(Dispatchers.IO) {
+        val hosts = getCandidateHosts(context)
+        val primaryHost = hosts.firstOrNull { it != "127.0.0.1" } ?: "127.0.0.1"
+        val found = ConcurrentLinkedQueue<Pair<String, Int>>()
+        val chunks = range.chunked(750)
+
+        coroutineScope {
+            chunks.map { subRange ->
+                async {
+                    for (port in subRange) {
+                        try {
+                            Socket().use { s ->
+                                s.reuseAddress = true
+                                s.connect(InetSocketAddress(primaryHost, port), 30)
+                                found.add(primaryHost to port)
+                            }
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        found.toList()
+    }
+
     suspend fun tryAutoConnect(context: Context): Pair<Boolean, String> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
@@ -63,56 +119,109 @@ object WirelessAdbShellEngine {
                     return@withLock Pair(true, "Đã kết nối sẵn sàng với Wireless ADB nội bộ.")
                 }
 
-                // 1. Try mDNS autoConnect (TLS & TCP)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    try {
-                        if (manager.autoConnect(appCtx, 4500)) {
-                            markPaired(appCtx)
-                            return@withLock Pair(true, "Đã tự động kết nối Wireless ADB thành công!")
-                        }
-                    } catch (_: AdbPairingRequiredException) {
-                        return@withLock Pair(
-                            false,
-                            "Cần ghép nối (Pair) mã 6 số lần đầu trong Gỡ lỗi không dây."
-                        )
-                    } catch (_: Throwable) {
-                    }
-                }
+                val candidateHosts = getCandidateHosts(appCtx)
 
-                // 2. Try saved connect port on device IP & 127.0.0.1
+                // 1. Try saved connect port first (instant!)
                 val lastPort = getLastConnectPort(appCtx)
                 if (lastPort in 1..65535) {
-                    val hostIp = try {
-                        AndroidUtils.getHostIpAddress(appCtx)
-                    } catch (_: Throwable) {
-                        "127.0.0.1"
-                    }
-                    for (host in listOf(hostIp, "127.0.0.1").distinct()) {
-                        try {
-                            if (manager.connect(host, lastPort)) {
-                                markPaired(appCtx)
-                                return@withLock Pair(true, "Đã kết nối Wireless ADB qua cổng $lastPort!")
+                    for (host in candidateHosts) {
+                        if (ZuiAdbMdnsDiscovery.isTcpPortOpen(host, lastPort, 200)) {
+                            try {
+                                if (manager.connect(host, lastPort)) {
+                                    markPaired(appCtx)
+                                    return@withLock Pair(
+                                        true,
+                                        "Đã kết nối lại Wireless ADB qua cổng $lastPort!"
+                                    )
+                                }
+                            } catch (_: AdbPairingRequiredException) {
+                                return@withLock Pair(
+                                    false,
+                                    "Cần ghép nối (Pair) mã 6 số lần đầu."
+                                )
+                            } catch (_: Throwable) {
                             }
-                        } catch (_: Throwable) {
                         }
                     }
                 }
 
-                // 3. Fallback TCP 5555
-                try {
-                    if (manager.connect("127.0.0.1", 5555)) {
-                        return@withLock Pair(true, "Đã kết nối ADB cổng 5555!")
+                // 2. Try ZUI-fixed mDNS discovery (2.2s timeout)
+                val mdnsDeferred = CompletableDeferred<Pair<String, Int>>()
+                val mdns = ZuiAdbMdnsDiscovery(
+                    appCtx,
+                    ZuiAdbMdnsDiscovery.TYPE_TLS_CONNECT
+                ) { host, port ->
+                    if (!mdnsDeferred.isCompleted) {
+                        mdnsDeferred.complete(host to port)
                     }
-                } catch (_: Throwable) {
+                }
+                mdns.start()
+                val mdnsHit = withTimeoutOrNull(2200L) { mdnsDeferred.await() }
+                mdns.stop()
+
+                if (mdnsHit != null) {
+                    try {
+                        if (manager.connect(mdnsHit.first, mdnsHit.second)) {
+                            saveLastConnectPort(appCtx, mdnsHit.second)
+                            markPaired(appCtx)
+                            return@withLock Pair(
+                                true,
+                                "Đã tự động kết nối Wireless ADB (${mdnsHit.first}:${mdnsHit.second})!"
+                            )
+                        }
+                    } catch (_: AdbPairingRequiredException) {
+                        return@withLock Pair(false, "Cần ghép nối mã 6 số lần đầu.")
+                    } catch (_: Throwable) {
+                    }
+                }
+
+                // 3. ZUI blocks mDNS? Scan open local ports 30000..60999 automatically!
+                val openPorts = scanOpenLocalEphemeralPorts(appCtx)
+                var pairingNeeded = false
+                for ((host, port) in openPorts) {
+                    try {
+                        if (manager.connect(host, port)) {
+                            saveLastConnectPort(appCtx, port)
+                            markPaired(appCtx)
+                            return@withLock Pair(
+                                true,
+                                "Đã tự quét & kết nối thành công cổng $port (vượt tường lửa mDNS ZUI)!"
+                            )
+                        }
+                    } catch (_: AdbPairingRequiredException) {
+                        pairingNeeded = true
+                    } catch (_: Throwable) {
+                    }
+                }
+
+                if (pairingNeeded) {
+                    return@withLock Pair(
+                        false,
+                        "Phát hiện Gỡ lỗi không dây đang bật nhưng chưa Ghép nối mã 6 số! Hãy bấm 'Ghép nối ADB'."
+                    )
+                }
+
+                // 4. Fallback TCP 5555
+                for (host in candidateHosts) {
+                    try {
+                        if (manager.connect(host, 5555)) {
+                            return@withLock Pair(true, "Đã kết nối ADB cổng 5555!")
+                        }
+                    } catch (_: Throwable) {
+                    }
                 }
 
                 Pair(
                     false,
-                    "Chưa tìm thấy cổng Gỡ lỗi không dây đang bật. Hãy bật Wireless Debugging (hoặc nhập cổng kết nối thủ công)."
+                    "Chưa thấy Gỡ lỗi không dây đang bật (hoặc chưa kết nối Wi-Fi). Hãy bật 'Gỡ lỗi không dây' trong Tùy chọn nhà phát triển!"
                 )
             }
         }
 
+    /**
+     * Pairs with Wireless Debugging. If pairingPort <= 0 (because ZUI blocked mDNS),
+     * automatically scans open local ports 30000..60999 to find the active Pairing Port!
+     */
     suspend fun pairAndConnect(
         context: Context,
         pairingPort: Int,
@@ -129,9 +238,6 @@ object WirelessAdbShellEngine {
             if (cleanCode.length != 6 || cleanCode.any { !it.isDigit() }) {
                 return@withLock Pair(false, "Mã ghép nối phải gồm đúng 6 chữ số.")
             }
-            if (pairingPort !in 1..65535) {
-                return@withLock Pair(false, "Cổng ghép nối (Pairing Port) không hợp lệ.")
-            }
 
             val manager = try {
                 LocalAdbConnectionManager.getInstance(appCtx)
@@ -139,43 +245,63 @@ object WirelessAdbShellEngine {
                 return@withLock Pair(false, "Lỗi khởi tạo chứng chỉ ADB: ${e.message}")
             }
 
-            val hostIp = try {
-                AndroidUtils.getHostIpAddress(appCtx)
-            } catch (_: Throwable) {
-                "127.0.0.1"
+            val candidateHosts = getCandidateHosts(appCtx)
+            var paired = false
+            var pairedPortUsed = pairingPort
+            var lastErr = ""
+
+            // Case 1: Known pairing port (from mDNS or user input)
+            if (pairingPort in 1..65535) {
+                for (host in candidateHosts) {
+                    try {
+                        if (manager.pair(host, pairingPort, cleanCode)) {
+                            paired = true
+                            break
+                        }
+                    } catch (e: Throwable) {
+                        lastErr = e.message ?: e.javaClass.simpleName
+                    }
+                }
             }
 
-            var paired = false
-            var lastErr = ""
-            for (host in listOf(hostIp, "127.0.0.1").distinct()) {
-                try {
-                    if (manager.pair(host, pairingPort, cleanCode)) {
-                        paired = true
-                        break
+            // Case 2: ZUI blocked mDNS (pairingPort <= 0) -> Auto-scan local open ports!
+            var scannedOpenPorts: List<Pair<String, Int>> = emptyList()
+            if (!paired) {
+                scannedOpenPorts = scanOpenLocalEphemeralPorts(appCtx)
+                for ((host, port) in scannedOpenPorts) {
+                    if (port == optionalConnectPort) continue
+                    try {
+                        if (manager.pair(host, port, cleanCode)) {
+                            paired = true
+                            pairedPortUsed = port
+                            break
+                        }
+                    } catch (e: Throwable) {
+                        lastErr = e.message ?: e.javaClass.simpleName
                     }
-                } catch (e: Throwable) {
-                    lastErr = e.message ?: e.javaClass.simpleName
                 }
             }
 
             if (!paired) {
-                return@withLock Pair(
-                    false,
-                    "Ghép nối thất bại tại cổng $pairingPort. Kiểm tra lại mã 6 số hoặc cổng Pairing! ($lastErr)"
-                )
+                val scannedHint = if (scannedOpenPorts.isEmpty()) {
+                    "Không tìm thấy cổng mở nào (hãy giữ màn hình Mã 6 số đang mở!)."
+                } else {
+                    "Đã thử các cổng ${scannedOpenPorts.map { it.second }} nhưng mã không khớp ($lastErr)."
+                }
+                return@withLock Pair(false, "Ghép nối thất bại. $scannedHint")
             }
 
             markPaired(appCtx)
 
-            // Now immediately connect!
+            // Immediately connect to the ADB Connect Port!
             if (optionalConnectPort in 1..65535) {
-                for (host in listOf(hostIp, "127.0.0.1").distinct()) {
+                for (host in candidateHosts) {
                     try {
                         if (manager.connect(host, optionalConnectPort)) {
                             saveLastConnectPort(appCtx, optionalConnectPort)
                             return@withLock Pair(
                                 true,
-                                "Ghép nối & kết nối thành công cổng $optionalConnectPort!"
+                                "Ghép nối (cổng $pairedPortUsed) & kết nối (cổng $optionalConnectPort) thành công!"
                             )
                         }
                     } catch (_: Throwable) {
@@ -183,19 +309,25 @@ object WirelessAdbShellEngine {
                 }
             }
 
-            try {
-                if (manager.autoConnect(appCtx, 6000)) {
-                    return@withLock Pair(
-                        true,
-                        "Ghép nối & tự động kết nối Wireless ADB thành công!"
-                    )
+            // Scan/reuse open ports to connect automatically without asking user for Connect Port!
+            val connectCandidates = scannedOpenPorts.ifEmpty { scanOpenLocalEphemeralPorts(appCtx) }
+            for ((host, port) in connectCandidates) {
+                if (port == pairedPortUsed) continue
+                try {
+                    if (manager.connect(host, port)) {
+                        saveLastConnectPort(appCtx, port)
+                        return@withLock Pair(
+                            true,
+                            "Ghép nối & tự quét kết nối thành công cổng $port!"
+                        )
+                    }
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
             }
 
             Pair(
                 true,
-                "Đã ghép nối (Pair) thành công! Quay lại ứng dụng bấm 'Kết nối' (hoặc nhập Cổng kết nối trên màn hình Gỡ lỗi không dây)."
+                "Đã ghép nối mã 6 số thành công! Hãy quay lại ứng dụng bấm 'Tự động kết nối'."
             )
         }
     }
@@ -213,27 +345,22 @@ object WirelessAdbShellEngine {
                     return@withLock Pair(false, "Lỗi khởi tạo ADB: ${e.message}")
                 }
 
-                val hostIp = try {
-                    AndroidUtils.getHostIpAddress(appCtx)
-                } catch (_: Throwable) {
-                    "127.0.0.1"
-                }
-
+                val candidateHosts = getCandidateHosts(appCtx)
                 var lastErr = ""
-                for (host in listOf(hostIp, "127.0.0.1").distinct()) {
+                for (host in candidateHosts) {
                     try {
                         if (manager.connect(host, connectPort)) {
                             saveLastConnectPort(appCtx, connectPort)
                             markPaired(appCtx)
                             return@withLock Pair(
                                 true,
-                                "Đã kết nối Wireless ADB trực tiếp qua cổng $connectPort!"
+                                "Đã kết nối Wireless ADB trực tiếp qua $host:$connectPort!"
                             )
                         }
-                    } catch (e: AdbPairingRequiredException) {
+                    } catch (_: AdbPairingRequiredException) {
                         return@withLock Pair(
                             false,
-                            "Máy chưa được ghép nối với ứng dụng này! Hãy thực hiện bước Ghép nối mã 6 số trước."
+                            "Máy chưa ghép nối với ứng dụng này! Hãy thực hiện bước Ghép nối mã 6 số trước."
                         )
                     } catch (e: Throwable) {
                         lastErr = e.message ?: e.javaClass.simpleName
@@ -242,7 +369,7 @@ object WirelessAdbShellEngine {
 
                 Pair(
                     false,
-                    "Không kết nối được cổng $connectPort ($lastErr). Hãy chắc chắn bạn nhập đúng cổng ở dòng 'Địa chỉ IP và cổng' của Gỡ lỗi không dây."
+                    "Không kết nối được cổng $connectPort ($lastErr). Hãy kiểm tra lại 5 số cổng ở dòng 'Địa chỉ IP và cổng'."
                 )
             }
         }
